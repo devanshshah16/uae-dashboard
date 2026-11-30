@@ -16,6 +16,7 @@ DATA_DIR = ROOT / "data"
 
 OBS_FILE = DATA_DIR / "observations.csv"
 META_FILE = DATA_DIR / "refresh_status.json"
+GGO_FILE = DATA_DIR / "ggo_uae_observations.csv"
 
 st.set_page_config(
     page_title="UAE Economic Intelligence Monitor",
@@ -238,9 +239,37 @@ def load_status():
     except Exception:
         return {}
 
+def load_ggo_data():
+
+    if not GGO_FILE.exists():
+        return pd.DataFrame()
+
+    try:
+        df = pd.read_csv(GGO_FILE)
+
+        df["date"] = pd.to_datetime(
+            df["date"], errors="coerce"
+        )
+
+        df["value"] = pd.to_numeric(
+            df["value"], errors="coerce"
+        )
+
+        df = df.dropna(
+            subset=["date", "value"]
+        )
+
+        return df.sort_values("date")
+
+    except Exception as e:
+
+        st.error(f"Unable to load IMF GGO data: {e}")
+
+        return pd.DataFrame()
 
 df = load_data()
 refresh = load_status()
+ggo_df = load_ggo_data()
 
 if df.empty:
 
@@ -748,7 +777,182 @@ for category in categories:
 
     st.divider()
 
+# ============================================================
+# GOVERNMENT FINANCE & FISCAL POSITION
+# ============================================================
 
+st.divider()
+
+st.header("Government Finance & Fiscal Position")
+
+st.caption(
+    "Source: IMF General Government Operations (GGO). "
+    "Values are expressed in millions of AED."
+)
+
+if ggo_df.empty:
+
+    st.warning("IMF government finance data is unavailable.")
+
+else:
+
+    # Only display indicators with verified descriptions.
+    core_indicators = [
+        "GR_G14_GG_XDC",
+        "GRT_G14_GG_XDC",
+        "GRS_G14_GG_XDC",
+        "GRG_G14_GG_XDC",
+        "GRO_G14_GG_XDC",
+        "GE_G14_GG_XDC"
+    ]
+
+    finance = ggo_df[
+        ggo_df["indicator_code"].isin(core_indicators)
+    ].copy()
+
+    frequency = st.radio(
+        "Reporting frequency",
+        ["Quarterly", "Annual"],
+        horizontal=True
+    )
+
+    finance = finance[
+        finance["frequency"] == frequency
+    ].copy()
+
+    finance["date"] = pd.to_datetime(finance["date"])
+
+    # Latest observation for each indicator.
+    latest = (
+        finance.sort_values("date")
+        .groupby("indicator_code")
+        .tail(1)
+    )
+
+    values = dict(
+        zip(latest["indicator_code"], latest["value"])
+    )
+
+    revenue_code = "GR_G14_GG_XDC"
+    expense_code = "GE_G14_GG_XDC"
+
+    c1, c2, c3 = st.columns(3)
+
+    if revenue_code in values:
+
+        c1.metric(
+            "Government Revenue",
+            f"AED {values[revenue_code]:,.0f}m"
+        )
+
+    if expense_code in values:
+
+        c2.metric(
+            "Government Expense",
+            f"AED {values[expense_code]:,.0f}m"
+        )
+
+    if revenue_code in values and expense_code in values:
+
+        operating_balance = (
+            values[revenue_code] - values[expense_code]
+        )
+
+        c3.metric(
+            "Net Operating Balance",
+            f"AED {operating_balance:,.0f}m"
+        )
+
+    st.subheader("Government Revenue Composition")
+
+    revenue_indicators = [
+        "GRT_G14_GG_XDC",
+        "GRS_G14_GG_XDC",
+        "GRG_G14_GG_XDC",
+        "GRO_G14_GG_XDC"
+    ]
+
+    revenue_data = finance[
+        finance["indicator_code"].isin(revenue_indicators)
+    ]
+
+    if not revenue_data.empty:
+
+        fig = px.line(
+            revenue_data,
+            x="date",
+            y="value",
+            color="indicator_name",
+            markers=True,
+            title="Government Revenue Components",
+            hover_data=["time_period", "indicator_code"]
+        )
+
+        fig.update_layout(
+            xaxis_title="Observation Date",
+            yaxis_title="AED millions",
+            height=400
+        )
+
+        st.plotly_chart(
+            fig,
+            use_container_width=True
+        )
+
+    st.subheader("Government Revenue vs Expenditure")
+
+    totals = finance[
+        finance["indicator_code"].isin(
+            [revenue_code, expense_code]
+        )
+    ]
+
+    if not totals.empty:
+
+        fig = px.line(
+            totals,
+            x="date",
+            y="value",
+            color="indicator_name",
+            markers=True,
+            title="Revenue vs Expenditure",
+            hover_data=["time_period"]
+        )
+
+        fig.update_layout(
+            xaxis_title="Observation Date",
+            yaxis_title="AED millions",
+            height=400
+        )
+
+        st.plotly_chart(
+            fig,
+            use_container_width=True
+        )
+
+    st.subheader("Government Finance Data")
+
+    st.dataframe(
+        finance[
+            [
+                "time_period",
+                "indicator_name",
+                "value",
+                "indicator_code"
+            ]
+        ].sort_values(
+            ["time_period", "indicator_name"]
+        ),
+        use_container_width=True,
+        hide_index=True
+    )
+
+    st.caption(
+        "Quarterly and annual observations are shown separately. "
+        "The IMF dataset is a downloaded snapshot and is not yet "
+        "automatically refreshed."
+    )
+    
 # ============================================================
 # 13. HISTORICAL TRENDS
 # ============================================================
