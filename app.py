@@ -1100,3 +1100,545 @@ st.caption(
     "UAE Economic Intelligence Monitor | "
     "World Bank | FCSC | Central Bank of the UAE"
 )
+
+# ============================================================
+# 17. GOVERNMENT FINANCE & FISCAL POSITION
+# ============================================================
+
+st.divider()
+
+st.header("Government Finance & Fiscal Position")
+
+st.caption(
+    "Source: IMF General Government Operations (GGO). "
+    "Monetary values are presented in AED billions."
+)
+
+GGO_FILE = DATA_DIR / "ggo_uae_observations.csv"
+
+
+@st.cache_data
+def load_ggo_data():
+
+    if not GGO_FILE.exists():
+        return pd.DataFrame()
+
+    try:
+
+        ggo = pd.read_csv(GGO_FILE)
+
+        required = {
+            "indicator_code",
+            "indicator_name",
+            "date",
+            "time_period",
+            "frequency",
+            "value",
+            "value_scale"
+        }
+
+        if not required.issubset(ggo.columns):
+            return pd.DataFrame()
+
+        ggo["date"] = pd.to_datetime(
+            ggo["date"],
+            errors="coerce"
+        )
+
+        ggo["value"] = pd.to_numeric(
+            ggo["value"],
+            errors="coerce"
+        )
+
+        ggo = ggo.dropna(
+            subset=["date", "value"]
+        )
+
+        # Dataset values are expressed in millions of AED.
+        # Convert to billions for dashboard presentation.
+        ggo["value_aed_bn"] = ggo["value"] / 1000
+
+        return ggo.sort_values("date")
+
+    except Exception as e:
+
+        st.error(f"Unable to load IMF GGO data: {e}")
+
+        return pd.DataFrame()
+
+
+ggo = load_ggo_data()
+
+
+if ggo.empty:
+
+    st.error(
+        "IMF Government Finance dataset unavailable. "
+        "Check data/ggo_uae_observations.csv."
+    )
+
+else:
+
+    # --------------------------------------------------------
+    # A. DATA CONTROLS
+    # --------------------------------------------------------
+
+    available_frequencies = [
+        "Quarterly",
+        "Annual"
+    ]
+
+    frequency = st.radio(
+        "Reporting frequency",
+        available_frequencies,
+        horizontal=True,
+        key="ggo_frequency"
+    )
+
+    fiscal = ggo[
+        ggo["frequency"] == frequency
+    ].copy()
+
+    # Only use indicators with verified names.
+    verified_metrics = [
+        "Revenue",
+        "Expense",
+        "Taxes",
+        "Other revenue",
+        "Social contributions",
+        "Grants received"
+    ]
+
+    fiscal = fiscal[
+        fiscal["indicator_name"].isin(
+            verified_metrics
+        )
+    ]
+
+    pivot = fiscal.pivot_table(
+        index=["date", "time_period"],
+        columns="indicator_name",
+        values="value_aed_bn",
+        aggfunc="last"
+    ).reset_index()
+
+    pivot = pivot.sort_values("date")
+
+    if pivot.empty:
+
+        st.warning(
+            "No verified government finance observations found."
+        )
+
+    else:
+
+        # ----------------------------------------------------
+        # B. LATEST OBSERVATIONS
+        # ----------------------------------------------------
+
+        latest = pivot.iloc[-1]
+
+        previous_year = latest["date"] - pd.DateOffset(
+            years=1
+        )
+
+        previous = pivot[
+            pivot["date"] == previous_year
+        ]
+
+        def get_value(row, metric):
+
+            if metric not in row.index:
+                return None
+
+            value = row[metric]
+
+            if pd.isna(value):
+                return None
+
+            return float(value)
+
+
+        revenue = get_value(latest, "Revenue")
+        expense = get_value(latest, "Expense")
+
+        if revenue is not None and expense is not None:
+
+            operating_balance = revenue - expense
+
+        else:
+
+            operating_balance = None
+
+
+        def yoy_change(metric):
+
+            if previous.empty:
+                return None
+
+            current_value = get_value(latest, metric)
+
+            previous_value = get_value(
+                previous.iloc[-1],
+                metric
+            )
+
+            if (
+                current_value is None
+                or previous_value is None
+                or previous_value == 0
+            ):
+                return None
+
+            return (
+                (current_value / previous_value) - 1
+            ) * 100
+
+
+        revenue_growth = yoy_change("Revenue")
+        expense_growth = yoy_change("Expense")
+
+
+        # ----------------------------------------------------
+        # C. FISCAL PERFORMANCE CARDS
+        # ----------------------------------------------------
+
+        st.subheader("Fiscal Performance")
+
+        st.caption(
+            f"Latest observation: {latest['time_period']}"
+        )
+
+        c1, c2, c3, c4 = st.columns(4)
+
+        if revenue is not None:
+
+            c1.metric(
+                "Government Revenue",
+                f"AED {revenue:,.2f} bn",
+                (
+                    f"{revenue_growth:+.2f}% YoY"
+                    if revenue_growth is not None
+                    else None
+                )
+            )
+
+        if expense is not None:
+
+            c2.metric(
+                "Government Expense",
+                f"AED {expense:,.2f} bn",
+                (
+                    f"{expense_growth:+.2f}% YoY"
+                    if expense_growth is not None
+                    else None
+                )
+            )
+
+        if operating_balance is not None:
+
+            c3.metric(
+                "Revenue − Expense",
+                f"AED {operating_balance:,.2f} bn"
+            )
+
+        if revenue is not None and revenue != 0:
+
+            balance_margin = (
+                operating_balance / revenue
+            ) * 100
+
+            c4.metric(
+                "Revenue less Expense / Revenue",
+                f"{balance_margin:.2f}%"
+            )
+
+
+        st.caption(
+            "Revenue minus expense is an operating-balance proxy, "
+            "not the overall fiscal balance. It excludes the "
+            "separate treatment of net acquisition of non-financial "
+            "assets. Do not interpret it as the government's "
+            "complete fiscal surplus."
+        )
+
+
+        # ----------------------------------------------------
+        # D. GOVERNMENT REVENUE VS EXPENDITURE
+        # ----------------------------------------------------
+
+        st.divider()
+
+        st.subheader(
+            "Government Revenue vs Expenditure"
+        )
+
+        chart_data = pivot.melt(
+            id_vars=["date", "time_period"],
+            value_vars=[
+                x for x in ["Revenue", "Expense"]
+                if x in pivot.columns
+            ],
+            var_name="Indicator",
+            value_name="AED Billions"
+        )
+
+        fig = px.line(
+            chart_data,
+            x="date",
+            y="AED Billions",
+            color="Indicator",
+            markers=True,
+            hover_data=["time_period"],
+            title="Government Revenue and Expenditure"
+        )
+
+        fig.update_layout(
+            height=420,
+            xaxis_title="Period",
+            yaxis_title="AED billions",
+            hovermode="x unified"
+        )
+
+        st.plotly_chart(
+            fig,
+            use_container_width=True
+        )
+
+
+        # ----------------------------------------------------
+        # E. OPERATING BALANCE
+        # ----------------------------------------------------
+
+        st.divider()
+
+        st.subheader(
+            "Government Operating Balance"
+        )
+
+        if (
+            "Revenue" in pivot.columns
+            and "Expense" in pivot.columns
+        ):
+
+            balance_data = pivot.copy()
+
+            balance_data["Operating Balance"] = (
+                balance_data["Revenue"]
+                - balance_data["Expense"]
+            )
+
+            fig = px.bar(
+                balance_data,
+                x="date",
+                y="Operating Balance",
+                hover_data=["time_period"],
+                title="Revenue Less Expense",
+            )
+
+            fig.add_hline(
+                y=0,
+                line_dash="dash"
+            )
+
+            fig.update_layout(
+                height=350,
+                xaxis_title="Period",
+                yaxis_title="AED billions"
+            )
+
+            st.plotly_chart(
+                fig,
+                use_container_width=True
+            )
+
+
+        # ----------------------------------------------------
+        # F. REVENUE COMPOSITION
+        # ----------------------------------------------------
+
+        st.divider()
+
+        st.subheader(
+            "Government Revenue Composition"
+        )
+
+        components = [
+            "Taxes",
+            "Other revenue",
+            "Social contributions",
+            "Grants received"
+        ]
+
+        available_components = [
+            x for x in components
+            if x in pivot.columns
+        ]
+
+        if available_components:
+
+            composition = pivot.melt(
+                id_vars=["date", "time_period"],
+                value_vars=available_components,
+                var_name="Revenue Category",
+                value_name="AED Billions"
+            )
+
+            fig = px.area(
+                composition,
+                x="date",
+                y="AED Billions",
+                color="Revenue Category",
+                title="Composition of Government Revenue",
+                hover_data=["time_period"]
+            )
+
+            fig.update_layout(
+                height=400,
+                xaxis_title="Period",
+                yaxis_title="AED billions",
+                hovermode="x unified"
+            )
+
+            st.plotly_chart(
+                fig,
+                use_container_width=True
+            )
+
+
+        # ----------------------------------------------------
+        # G. REVENUE COMPOSITION TABLE
+        # ----------------------------------------------------
+
+        st.subheader(
+            "Latest Revenue Breakdown"
+        )
+
+        breakdown = []
+
+        for metric in available_components:
+
+            value = get_value(
+                latest,
+                metric
+            )
+
+            if value is not None:
+
+                share = (
+                    value / revenue * 100
+                    if revenue and revenue != 0
+                    else None
+                )
+
+                breakdown.append({
+                    "Revenue Category": metric,
+                    "AED Billions": round(value, 2),
+                    "Share of Revenue (%)": (
+                        round(share, 2)
+                        if share is not None
+                        else None
+                    )
+                })
+
+        if breakdown:
+
+            st.dataframe(
+                pd.DataFrame(breakdown),
+                use_container_width=True,
+                hide_index=True
+            )
+
+
+        # ----------------------------------------------------
+        # H. YEAR-ON-YEAR GROWTH
+        # ----------------------------------------------------
+
+        st.divider()
+
+        st.subheader(
+            "Revenue and Expenditure Growth"
+        )
+
+        growth_data = pivot.copy()
+
+        for metric in ["Revenue", "Expense"]:
+
+            if metric in growth_data.columns:
+
+                growth_data[
+                    f"{metric} Growth (%)"
+                ] = growth_data[metric].pct_change(
+                    periods=4 if frequency == "Quarterly" else 1
+                ) * 100
+
+        growth_columns = [
+            x for x in [
+                "Revenue Growth (%)",
+                "Expense Growth (%)"
+            ]
+            if x in growth_data.columns
+        ]
+
+        if growth_columns:
+
+            growth_chart = growth_data.melt(
+                id_vars=["date", "time_period"],
+                value_vars=growth_columns,
+                var_name="Indicator",
+                value_name="Growth (%)"
+            )
+
+            fig = px.line(
+                growth_chart,
+                x="date",
+                y="Growth (%)",
+                color="Indicator",
+                markers=True,
+                hover_data=["time_period"],
+                title="Year-on-Year Growth"
+            )
+
+            fig.add_hline(
+                y=0,
+                line_dash="dash"
+            )
+
+            fig.update_layout(
+                height=350,
+                xaxis_title="Period",
+                yaxis_title="Growth (%)"
+            )
+
+            st.plotly_chart(
+                fig,
+                use_container_width=True
+            )
+
+
+        # ----------------------------------------------------
+        # I. DATA TABLE
+        # ----------------------------------------------------
+
+        st.divider()
+
+        with st.expander(
+            "View underlying IMF Government Finance observations"
+        ):
+
+            st.dataframe(
+                pivot.sort_values(
+                    "date",
+                    ascending=False
+                ),
+                use_container_width=True,
+                hide_index=True
+            )
+
+        st.caption(
+            "Source: IMF General Government Operations (GGO). "
+            "Original observations are in millions of AED and "
+            "converted to billions for presentation. "
+            "Only six indicators with verified names are displayed. "
+            "Unmapped series are excluded pending metadata verification."
+        )
