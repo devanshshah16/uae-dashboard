@@ -1,0 +1,4 @@
+{
+  "status": "NOT_RUN",
+  "message": "Run python data_pipeline.py or trigger the GitHub Actions workflow to populate this file."
+}

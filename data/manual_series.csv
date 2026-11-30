@@ -1,0 +1,5 @@
+metric,date,value,source,source_url,frequency
+# Example format only: replace/add rows using values published by FCSC or CBUAE.
+# Do not treat these example rows as observations; they are commented out.
+# non_oil_growth,2025-12-31,5.0,FCSC,https://fcsc.gov.ae/,Annual
+# policy_rate,2026-11-30,3.65,CBUAE,https://centralbank.ae/en/,As announced
