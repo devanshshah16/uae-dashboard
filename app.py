@@ -70,16 +70,45 @@ METRICS = {
     },
 }
 
-@st.cache_data(ttl=300)
 def load_data():
+    """
+    Load the latest economic observations directly from GitHub.
+    Avoid caching empty datasets when the pipeline has not yet run.
+    """
+
     if not OBS_FILE.exists():
+        st.warning(f"Data file not found: {OBS_FILE}")
         return pd.DataFrame()
-    df = pd.read_csv(OBS_FILE)
-    if df.empty:
+
+    try:
+        df = pd.read_csv(OBS_FILE)
+
+        if df.empty:
+            return pd.DataFrame()
+
+        required_columns = {"metric", "date", "value"}
+
+        missing = required_columns - set(df.columns)
+
+        if missing:
+            st.error(f"Missing CSV columns: {missing}")
+            return pd.DataFrame()
+
+        df["date"] = pd.to_datetime(
+            df["date"], errors="coerce"
+        )
+
+        df["value"] = pd.to_numeric(
+            df["value"], errors="coerce"
+        )
+
+        df = df.dropna(subset=["date", "value"])
+
         return df
-    df["date"] = pd.to_datetime(df["date"], errors="coerce")
-    df["value"] = pd.to_numeric(df["value"], errors="coerce")
-    return df.dropna(subset=["date", "value"])
+
+    except Exception as e:
+        st.error(f"Unable to load economic observations: {e}")
+        return pd.DataFrame()
 
 def load_status():
     if META_FILE.exists():
