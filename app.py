@@ -28,6 +28,11 @@ st.caption(
     "Macroeconomic monitoring | Economic performance | "
     "Fiscal stability | External competitiveness"
 )
+st.info(
+    "Debt and current-account history use IMF World Economic Outlook "
+    "October 2026 actuals through 2025. Government revenue and expenditure "
+    "are shown separately from the IMF Government Finance dataset."
+)
 
 
 # ============================================================
@@ -102,19 +107,21 @@ METRICS = {
         )
     },
     "government_debt": {
-        "name": "Central Government Debt",
+        "name": "General Government Gross Debt",
         "category": "Fiscal & Monetary",
         "unit": "% of GDP",
         "frequency": "Annual",
-        "source": "World Bank",
-        "code": "GC.DOD.TOTL.GD.ZS",
+        "source": "IMF World Economic Outlook (October 2026)",
+        "code": "GGXWDG_NGDP",
         "kind": "lower",
         "good": "Below 40%",
         "okay": "40% to 60%",
         "poor": "Above 60%",
         "meaning": (
-            "Measures central government debt relative to GDP. It does not "
-            "represent consolidated general government debt."
+            "Measures gross debt of the general government sector relative "
+            "to GDP. This has a broader institutional coverage than central "
+            "government debt, so it should not be directly spliced with the "
+            "previous World Bank central-government series."
         )
     },
     "current_account": {
@@ -122,15 +129,16 @@ METRICS = {
         "category": "External Sector",
         "unit": "% of GDP",
         "frequency": "Annual",
-        "source": "World Bank",
-        "code": "BN.CAB.XOKA.GD.ZS",
+        "source": "IMF World Economic Outlook (October 2026)",
+        "code": "BCA_NGDPD",
         "kind": "higher",
         "good": "Above 3%",
         "okay": "0% to 3%",
         "poor": "Below 0%",
         "meaning": (
-            "Measures the UAE's external economic balance. A surplus means "
-            "the country earns more from external transactions than it spends."
+            "Measures the current account balance as a share of GDP. A "
+            "surplus means receipts from current external transactions "
+            "exceed payments; it is an important measure of external balance."
         )
     },
     "policy_rate": {
@@ -529,6 +537,7 @@ for metric_key, metric_config in METRICS.items():
     if row is None:
         quality_rows.append({
             "Indicator": metric_config["name"],
+            "Coverage": "Unavailable",
             "Latest observation": "Unavailable",
             "Value": "Unavailable",
             "Data freshness": "Missing",
@@ -546,8 +555,16 @@ for metric_key, metric_config in METRICS.items():
     else:
         performance, _ = classify(metric_key, float(row["value"]))
 
+    metric_history = df[df["metric"] == metric_key]
+    coverage = (
+        f"{metric_history['date'].min().year}–"
+        f"{metric_history['date'].max().year} "
+        f"({len(metric_history)} obs.)"
+    )
+
     quality_rows.append({
         "Indicator": metric_config["name"],
+        "Coverage": coverage,
         "Latest observation": row["date"].strftime("%Y-%m-%d"),
         "Value": f"{float(row['value']):,.2f} {metric_config['unit']}",
         "Data freshness": f"{freshness_icon} {freshness_label}",
@@ -564,6 +581,7 @@ st.dataframe(
     height=310,
     column_config={
         "Indicator": st.column_config.TextColumn(width="medium"),
+        "Coverage": st.column_config.TextColumn(width="medium"),
         "Latest observation": st.column_config.TextColumn(width="small"),
         "Value": st.column_config.TextColumn(width="medium"),
         "Data freshness": st.column_config.TextColumn(width="small"),
@@ -647,7 +665,10 @@ for category in categories:
                 st.write(f"**Unit:** {config['unit']}")
                 st.write(f"**Frequency:** {config['frequency']}")
                 st.write(f"**Source:** {row.get('source', config['source'])}")
-                st.write(f"**Series code:** `{config['code']}`")
+                st.write(f"**Series code:** `{row.get('source_code', config['code'])}`")
+                if metric_key in ["government_debt", "current_account"]:
+                    st.write("**Data vintage:** IMF WEO October 2026")
+                    st.write("**Data status:** Actual observations only; forecasts excluded")
                 if "source_url" in row and pd.notna(row["source_url"]):
                     st.write(f"**Source URL:** {row['source_url']}")
 
@@ -660,8 +681,10 @@ for category in categories:
 
 st.header("Government Finance & Fiscal Position")
 st.caption(
-    "Source: IMF General Government Operations (GGO). "
-    "Monetary values are converted from millions to billions of AED."
+    "Source: IMF Government Finance Statistics / General Government "
+    "Operations (GGO) snapshot. This is separate from the IMF WEO debt "
+    "and current-account indicators. Monetary values are converted from "
+    "millions to billions of AED."
 )
 
 if ggo.empty:
@@ -997,6 +1020,11 @@ else:
 
 st.divider()
 st.header("Historical Economic Trends")
+st.caption(
+    "The charts below use the complete available history for each indicator "
+    "when Latest Available is selected. Annual indicators will not populate "
+    "short date windows such as Last Week or Last Month."
+)
 
 if view.empty:
     st.info(
@@ -1060,9 +1088,9 @@ with st.expander("Economic indicator methodology"):
 
     **Unemployment:** World Bank modeled ILO estimate.
 
-    **Government debt:** Central government debt as a percentage of GDP. Not equivalent to consolidated general government debt.
+    **Government debt:** IMF WEO general-government gross debt as a percentage of GDP (series GGXWDG_NGDP). This has broader institutional coverage than central-government debt. The historical series shown here is the IMF WEO October 2026 vintage, with actual observations through 2025. Forecast years are excluded.
 
-    **Current account:** Current account balance as a percentage of GDP.
+    **Current account:** IMF WEO current account balance as a percentage of GDP (series BCA_NGDPD). The historical series shown here is the IMF WEO October 2026 vintage, with actual observations through 2025. Forecast years are excluded.
 
     **FDI:** Net foreign direct investment inflows as a percentage of GDP.
 
@@ -1075,6 +1103,8 @@ with st.expander("Economic indicator methodology"):
     **Performance thresholds:** Good/Okay/Poor classifications are simplified analytical heuristics, not official UAE government targets or credit ratings.
 
     **Government finance:** IMF General Government Operations observations are displayed separately by reporting frequency. Monetary values are converted from millions to billions of AED. Revenue less expense is an operating-balance proxy, not the complete fiscal balance.
+
+    **Source vintages:** The debt and current-account series come from the IMF World Economic Outlook October 2026 downloaded extract. The GitHub Actions workflow reads this committed extract during refresh; it does not automatically download a new WEO vintage when the IMF publishes one. The IMF observations in this dashboard are actuals only, not forecasts.
 
     **Period selector:** The selected period filters historical economic charts. Scorecards continue to display the latest available published observations. "Latest Available" does not mean real-time.
     """)
