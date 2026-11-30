@@ -491,7 +491,6 @@ if refresh.get("warnings"):
 
 st.sidebar.header("Dashboard Controls")
 
-# Let users select a predefined historical period.
 period_options = [
     "Current Live",
     "Last 24 Hours",
@@ -507,42 +506,79 @@ selected_period = st.sidebar.selectbox(
     index=0
 )
 
-# Use the latest available observation as the reference date.
+# Today's date, rather than the last published observation date.
+today = pd.Timestamp.now(tz="UTC").tz_localize(None)
+
+# Earliest and latest available observations.
+min_date = df["date"].min()
 max_date = df["date"].max()
 
-# Calculate the beginning of the selected period.
+# Current Live displays the complete available history.
 if selected_period == "Current Live":
-    selected_start = df["date"].min()
 
-elif selected_period == "Last 24 Hours":
-    selected_start = max_date - pd.Timedelta(hours=24)
+    selected_start = min_date
+    selected_end = max_date
 
-elif selected_period == "Last Week":
-    selected_start = max_date - pd.Timedelta(days=7)
+    view = df.copy()
 
-elif selected_period == "Last Month":
-    selected_start = max_date - pd.DateOffset(months=1)
+    st.sidebar.success(
+        "Displaying the latest published indicator values "
+        "and complete available historical data."
+    )
 
-elif selected_period == "Last Year":
-    selected_start = max_date - pd.DateOffset(years=1)
+# Other selections filter historical charts relative to today.
+else:
 
-elif selected_period == "Last 5 Years":
-    selected_start = max_date - pd.DateOffset(years=5)
+    if selected_period == "Last 24 Hours":
+        selected_start = today - pd.Timedelta(hours=24)
 
-# Filter historical charts using the selected period.
-view = df[
-    (df["date"] >= selected_start)
-    & (df["date"] <= max_date)
-].copy()
+    elif selected_period == "Last Week":
+        selected_start = today - pd.Timedelta(days=7)
+
+    elif selected_period == "Last Month":
+        selected_start = today - pd.DateOffset(months=1)
+
+    elif selected_period == "Last Year":
+        selected_start = today - pd.DateOffset(years=1)
+
+    elif selected_period == "Last 5 Years":
+        selected_start = today - pd.DateOffset(years=5)
+
+    selected_end = today
+
+    view = df[
+        (df["date"] >= selected_start)
+        & (df["date"] <= selected_end)
+    ].copy()
+
+    st.sidebar.caption(
+        f"Period: {selected_start.strftime('%d %b %Y')} "
+        f"to {selected_end.strftime('%d %b %Y')}"
+    )
+
+    if view.empty:
+
+        st.sidebar.warning(
+            "No published observations are available "
+            "for this period."
+        )
+
+        st.info(
+            f"No historical observations were published "
+            f"during the selected period: {selected_period}. "
+            "Try a longer period."
+        )
+
+    else:
+
+        st.sidebar.success(
+            f"{len(view)} historical observations found."
+        )
 
 st.sidebar.caption(
-    f"Showing data from {selected_start.strftime('%d %b %Y')} "
-    f"to {max_date.strftime('%d %b %Y')}."
-)
-
-st.sidebar.caption(
-    "Current Live means the latest available published data, "
-    "not a real-time data feed."
+    "Scorecards always display the latest available published "
+    "figures. Historical charts follow your selected period. "
+    "Current Live does not mean real-time data."
 )
 
 
