@@ -506,14 +506,11 @@ selected_period = st.sidebar.selectbox(
     index=0
 )
 
-# Today's date, rather than the last published observation date.
 today = pd.Timestamp.now(tz="UTC").tz_localize(None)
 
-# Earliest and latest available observations.
 min_date = df["date"].min()
 max_date = df["date"].max()
 
-# Current Live displays the complete available history.
 if selected_period == "Current Live":
 
     selected_start = min_date
@@ -526,7 +523,6 @@ if selected_period == "Current Live":
         "and complete available historical data."
     )
 
-# Other selections filter historical charts relative to today.
 else:
 
     if selected_period == "Last 24 Hours":
@@ -668,13 +664,12 @@ for key, cfg in METRICS.items():
     fresh_label, fresh_icon, age = freshness(row["date"])
 
     if fresh_label == "Stale":
-    performance = "Not assessed"
+        performance = "Not assessed"
     else:
-    performance, _ = classify(
-        key,
-        float(row["value"])
-    )
-    )
+        performance, _ = classify(
+            key,
+            float(row["value"])
+        )
 
     quality_rows.append({
         "Indicator": cfg["name"],
@@ -733,6 +728,8 @@ for category in categories:
 
             value = float(row["value"])
 
+            fresh_label, fresh_icon, age = freshness(row["date"])
+
             if fresh_label == "Stale":
                 performance = "Not assessed"
                 emoji = "⚪"
@@ -741,8 +738,6 @@ for category in categories:
                     key,
                     value
                 )
-
-            fresh_label, fresh_icon, age = freshness(row["date"])
 
             st.metric(
                 "Latest published value",
@@ -1159,7 +1154,21 @@ else:
                 st.dataframe(
                     pd.DataFrame(breakdown),
                     use_container_width=True,
-                    hide_index=True
+                    hide_index=True,
+                    column_config={
+                        "Revenue Category": st.column_config.TextColumn(
+                            "Revenue Category",
+                            width="large"
+                        ),
+                        "AED Billions": st.column_config.NumberColumn(
+                            "Value (AED bn)",
+                            format="%.2f"
+                        ),
+                        "Share of Revenue (%)": st.column_config.NumberColumn(
+                            "Share of Revenue",
+                            format="%.2f%%"
+                        )
+                    }
                 )
 
 
@@ -1302,7 +1311,11 @@ for key, cfg in METRICS.items():
             xaxis_title="Observation date",
             yaxis_title=cfg["unit"],
             height=350,
-            hovermode="x unified"
+            hovermode="x unified",
+            xaxis={
+                "tickformat": "%Y",
+                "type": "date"
+            }
         )
 
         st.plotly_chart(
