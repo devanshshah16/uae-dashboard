@@ -667,9 +667,13 @@ for key, cfg in METRICS.items():
 
     fresh_label, fresh_icon, age = freshness(row["date"])
 
+    if fresh_label == "Stale":
+    performance = "Not assessed"
+    else:
     performance, _ = classify(
         key,
         float(row["value"])
+    )
     )
 
     quality_rows.append({
@@ -729,7 +733,14 @@ for category in categories:
 
             value = float(row["value"])
 
-            performance, emoji = classify(key, value)
+            if fresh_label == "Stale":
+                performance = "Not assessed"
+                emoji = "⚪"
+            else:
+                performance, emoji = classify(
+                    key,
+                    value
+                )
 
             fresh_label, fresh_icon, age = freshness(row["date"])
 
