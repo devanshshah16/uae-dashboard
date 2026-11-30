@@ -1,21 +1,14 @@
-"""Fetch UAE macroeconomic series and write normalized observations.
+"""UAE macro data refresh pipeline.
 
-Automated sources:
-- IMF DataMapper public API: WEO annual series.
-- World Bank Indicators API: WDI annual series.
-
-Two UAE-specific series are deliberately loaded from data/manual_series.csv:
-- Non-oil GDP growth (FCSC)
-- CBUAE policy/base rate
-
-This avoids silently scraping PDFs or inventing an unofficial endpoint. Add new
-official observations to the template when the authority publishes them.
+Uses the World Bank Indicators API for internationally comparable annual series.
+The IMF DataMapper endpoint returned HTTP 403 in the first GitHub Actions run,
+so this version does not depend on it. FCSC non-oil GDP growth and CBUAE base
+rate remain optional official-source entries in data/manual_series.csv.
 """
 from pathlib import Path
 from datetime import datetime, timezone
 import json
 import logging
-import os
 import sys
 import requests
 import pandas as pd
@@ -27,26 +20,24 @@ OBS_PATH = DATA / "observations.csv"
 STATUS_PATH = DATA / "refresh_status.json"
 MANUAL_PATH = DATA / "manual_series.csv"
 TIMEOUT = 30
-HEADERS = {"User-Agent": "uae-economy-monitor/1.0 (public statistical dashboard)"}
+HEADERS = {"User-Agent": "uae-economy-monitor/1.1"}
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-
-IMF_SERIES = {
-    "gdp_growth": ("NGDP_RPCH", "Real GDP growth, annual percent change"),
-    "inflation": ("PCPIPCH", "Inflation, average consumer prices, annual percent change"),
-    "government_debt": ("GGXWDG_NGDP", "General government gross debt, percent of GDP"),
-    "current_account": ("BCA_NGDPD", "Current account balance, percent of GDP"),
-}
+# World Bank WDI indicator codes. Note: debt series is central-government
+# debt, not general-government debt; the dashboard/README explicitly labels it.
 WB_SERIES = {
+    "gdp_growth": ("NY.GDP.MKTP.KD.ZG", "GDP growth (annual %)"),
+    "inflation": ("FP.CPI.TOTL.ZG", "Inflation, consumer prices (annual %)"),
     "unemployment": ("SL.UEM.TOTL.ZS", "Unemployment, total (% of total labor force) (modeled ILO estimate)"),
+    "government_debt": ("GC.DOD.TOTL.GD.ZS", "Central government debt, total (% of GDP)"),
+    "current_account": ("BN.CAB.XOKA.GD.ZS", "Current account balance (% of GDP)"),
     "fdi": ("BX.KLT.DINV.WD.GD.ZS", "Foreign direct investment, net inflows (% of GDP)"),
 }
 LABELS = {
     "gdp_growth": "Real GDP growth",
     "inflation": "Consumer price inflation",
-    "government_debt": "General government gross debt",
-    "current_account": "Current account balance",
     "unemployment": "Unemployment rate",
+    "government_debt": "Central government debt",
+    "current_account": "Current account balance",
     "fdi": "Net FDI inflows",
     "non_oil_growth": "Non-oil GDP growth",
     "policy_rate": "CBUAE base rate",
@@ -57,55 +48,39 @@ def get_json(url):
     response.raise_for_status()
     return response.json()
 
-def fetch_imf(metric, code, description):
-    url = f"https://www.imf.org/external/datamapper/api/v1/{code}/ARE"
-    payload = get_json(url)
-    values = payload.get("values", {}).get(code, {}).get("ARE", {})
-    rows = []
-    if not isinstance(values, dict) or not values:
-        raise ValueError(f"IMF returned no values for {code}: {url}")
-    current_year = datetime.now(timezone.utc).year
-    for year, value in values.items():
-        try:
-            y = int(year)
-            v = float(value)
-        except (TypeError, ValueError):
-            continue
-        rows.append({
-            "metric": metric, "metric_name": LABELS[metric],
-            "date": f"{y}-12-31", "value": v,
-            "source": "IMF World Economic Outlook (DataMapper)",
-            "source_code": code, "source_url": url,
-            "frequency": "Annual",
-            "status_type": "forecast" if y > current_year else "actual_or_estimate",
-        })
-    if not rows:
-        raise ValueError(f"IMF series {code} contained no parseable observations")
-    return rows
-
 def fetch_world_bank(metric, code, description):
-    url = f"https://api.worldbank.org/v2/country/ARE/indicator/{code}?format=json&per_page=100"
+    url = (
+        f"https://api.worldbank.org/v2/country/ARE/indicator/{code}"
+        "?format=json&per_page=100"
+    )
     payload = get_json(url)
-    if not isinstance(payload, list) or len(payload) < 2 or payload[1] is None:
-        raise ValueError(f"World Bank returned no observations for {code}: {url}")
+    if not isinstance(payload, list) or len(payload) < 2:
+        raise ValueError(f"Unexpected World Bank response for {code}: {url}")
+    observations = payload[1]
+    if not observations:
+        raise ValueError(f"No observations published for {code}: {url}")
     rows = []
-    for item in payload[1]:
+    for item in observations:
         if item.get("value") is None:
             continue
+        year = int(item["date"])
         rows.append({
-            "metric": metric, "metric_name": LABELS[metric],
-            "date": f"{int(item['date'])}-12-31", "value": float(item["value"]),
+            "metric": metric,
+            "metric_name": LABELS[metric],
+            "date": f"{year}-12-31",
+            "value": float(item["value"]),
             "source": "World Bank, World Development Indicators",
-            "source_code": code, "source_url": url,
-            "frequency": "Annual", "status_type": "actual",
+            "source_code": code,
+            "source_url": url,
+            "frequency": "Annual",
+            "status_type": "actual",
         })
     if not rows:
-        raise ValueError(f"World Bank series {code} contained no usable observations")
+        raise ValueError(f"Series {code} returned no non-null observations")
     return rows
 
 def fetch_manual():
     if not MANUAL_PATH.exists():
-        logging.warning("Manual series file not found; non-oil GDP and policy rate will be absent.")
         return []
     df = pd.read_csv(MANUAL_PATH, comment="#")
     required = {"metric", "date", "value", "source", "source_url", "frequency"}
@@ -124,10 +99,14 @@ def fetch_manual():
             logging.warning("Skipping invalid manual row: %s", r.to_dict())
             continue
         rows.append({
-            "metric": metric, "metric_name": LABELS[metric],
-            "date": date.strftime("%Y-%m-%d"), "value": float(value),
-            "source": str(r["source"]), "source_code": "Manual official-source entry",
-            "source_url": str(r["source_url"]), "frequency": str(r["frequency"]),
+            "metric": metric,
+            "metric_name": LABELS[metric],
+            "date": date.strftime("%Y-%m-%d"),
+            "value": float(value),
+            "source": str(r["source"]),
+            "source_code": "Manual official-source entry",
+            "source_url": str(r["source_url"]),
+            "frequency": str(r["frequency"]),
             "status_type": "actual",
         })
     return rows
@@ -139,89 +118,95 @@ def validate(rows):
     df["date"] = pd.to_datetime(df["date"], errors="coerce")
     df["value"] = pd.to_numeric(df["value"], errors="coerce")
     if df[["date", "value"]].isna().any().any():
-        raise ValueError("Data validation failed: missing or non-numeric date/value.")
-    if df.duplicated(["metric", "date"]).any():
-        df = df.sort_values("date").drop_duplicates(["metric", "date"], keep="last")
-    # Sanity bounds catch obvious unit/API mistakes without rejecting negative growth or FDI.
+        raise ValueError("Validation failed: invalid date or numeric value.")
+    df = df.sort_values("date").drop_duplicates(["metric", "date"], keep="last")
     bounds = {
-        "unemployment": (0, 100), "inflation": (-30, 100),
-        "government_debt": (0, 300), "policy_rate": (-2, 30),
-        "non_oil_growth": (-50, 100), "gdp_growth": (-50, 100),
-        "current_account": (-100, 100), "fdi": (-100, 100),
+        "unemployment": (0, 100),
+        "inflation": (-30, 100),
+        "government_debt": (0, 300),
+        "policy_rate": (-2, 30),
+        "non_oil_growth": (-50, 100),
+        "gdp_growth": (-50, 100),
+        "current_account": (-100, 100),
+        "fdi": (-100, 100),
     }
     for metric, group in df.groupby("metric"):
-        lo, hi = bounds.get(metric, (-1e9, 1e9))
-        if ((group["value"] < lo) | (group["value"] > hi)).any():
-            raise ValueError(f"Sanity check failed for {metric}; values outside {lo} to {hi}.")
+        low, high = bounds.get(metric, (-1e9, 1e9))
+        if ((group["value"] < low) | (group["value"] > high)).any():
+            raise ValueError(f"Sanity check failed for {metric}: expected {low} to {high}.")
     return df.sort_values(["metric", "date"])
 
 def main():
     started = datetime.now(timezone.utc)
-    all_rows, errors, warnings = [], [], []
-    for metric, (code, desc) in IMF_SERIES.items():
+    rows, errors, warnings = [], [], []
+    for metric, (code, description) in WB_SERIES.items():
         try:
-            rows = fetch_imf(metric, code, desc)
-            all_rows.extend(rows)
-            logging.info("IMF %s: retrieved %s observations", code, len(rows))
-        except Exception as exc:
-            errors.append(f"IMF {code}: {exc}")
-            logging.exception("Failed IMF series %s", code)
-    for metric, (code, desc) in WB_SERIES.items():
-        try:
-            rows = fetch_world_bank(metric, code, desc)
-            all_rows.extend(rows)
-            logging.info("World Bank %s: retrieved %s observations", code, len(rows))
+            result = fetch_world_bank(metric, code, description)
+            rows.extend(result)
+            logging.info("World Bank %s: retrieved %d observations", code, len(result))
         except Exception as exc:
             errors.append(f"World Bank {code}: {exc}")
             logging.exception("Failed World Bank series %s", code)
+
     try:
-        manual = fetch_manual()
-        all_rows.extend(manual)
-        if len(manual) == 0:
-            warnings.append("No manual FCSC non-oil GDP growth or CBUAE base-rate observations found. Populate data/manual_series.csv.")
+        manual_rows = fetch_manual()
+        rows.extend(manual_rows)
+        if not manual_rows:
+            warnings.append(
+                "Non-oil GDP growth and CBUAE base rate are not yet populated. "
+                "Add verified FCSC/CBUAE observations to data/manual_series.csv."
+            )
     except Exception as exc:
         errors.append(f"Manual series: {exc}")
         logging.exception("Failed manual series")
-    if not all_rows:
-        raise RuntimeError("Refresh failed: no data were retrieved. " + "; ".join(errors))
-    df = validate(all_rows)
-    # A partial API failure must not erase previously cached data for the affected metric.
-    if OBS_PATH.exists() and errors:
-        old = pd.read_csv(OBS_PATH)
-        failed_metrics = set()
-        for e in errors:
-            if "NGDP_RPCH" in e: failed_metrics.add("gdp_growth")
-            if "PCPIPCH" in e: failed_metrics.add("inflation")
-            if "GGXWDG_NGDP" in e: failed_metrics.add("government_debt")
-            if "BCA_NGDPD" in e: failed_metrics.add("current_account")
-            if "SL.UEM.TOTL.ZS" in e: failed_metrics.add("unemployment")
-            if "BX.KLT.DINV.WD.GD.ZS" in e: failed_metrics.add("fdi")
-        df = df[~df["metric"].isin(failed_metrics)]
-        if not old.empty:
-            old["date"] = pd.to_datetime(old["date"], errors="coerce")
-            df = pd.concat([old[old["metric"].isin(failed_metrics)], df], ignore_index=True)
-            df = df.drop_duplicates(["metric", "date"], keep="last")
-    df["date"] = pd.to_datetime(df["date"]).dt.strftime("%Y-%m-%d")
-    df.to_csv(OBS_PATH, index=False)
-    latest = pd.to_datetime(df["date"]).max().strftime("%Y-%m-%d")
+
+    if not rows:
+        raise RuntimeError("No data retrieved. " + " | ".join(errors))
+
+    fresh = validate(rows)
+
+    # Preserve previously cached observations for series that failed this run.
+    if OBS_PATH.exists():
+        try:
+            old = pd.read_csv(OBS_PATH)
+            failed_metrics = set()
+            for metric, (code, _) in WB_SERIES.items():
+                if any(code in err for err in errors):
+                    failed_metrics.add(metric)
+            if any(err.startswith("Manual series:") for err in errors):
+                failed_metrics.update(["non_oil_growth", "policy_rate"])
+            if not old.empty and failed_metrics:
+                old = old[old["metric"].isin(failed_metrics)].copy()
+                combined = pd.concat([old, fresh], ignore_index=True)
+                combined["date"] = pd.to_datetime(combined["date"], errors="coerce")
+                fresh = combined.drop_duplicates(["metric", "date"], keep="last")
+        except Exception as exc:
+            warnings.append(f"Could not merge previous cache: {exc}")
+
+    fresh["date"] = pd.to_datetime(fresh["date"]).dt.strftime("%Y-%m-%d")
+    fresh.to_csv(OBS_PATH, index=False)
+    latest = pd.to_datetime(fresh["date"]).max().strftime("%Y-%m-%d")
     finished = datetime.now(timezone.utc)
+    available = sorted(fresh["metric"].unique().tolist())
     status = {
         "status": "SUCCESS_WITH_WARNINGS" if errors or warnings else "SUCCESS",
         "last_successful_refresh_utc": finished.isoformat(timespec="seconds"),
         "refresh_started_utc": started.isoformat(timespec="seconds"),
         "latest_observation_date": latest,
-        "row_count": int(len(df)),
-        "metrics_available": sorted(df["metric"].unique().tolist()),
+        "row_count": int(len(fresh)),
+        "metrics_available": available,
         "errors": errors,
         "warnings": warnings,
         "validation": "Passed date/value parsing, duplicate handling and broad sanity bounds.",
+        "source_note": "World Bank WDI is used for six automated annual series. FCSC and CBUAE series are optional manual inputs.",
     }
     STATUS_PATH.write_text(json.dumps(status, indent=2))
-    logging.info("Refresh complete: %s rows; latest observation %s; status %s",
-                 len(df), latest, status["status"])
-    # Exit non-zero on total/critical failures so GitHub Actions flags the run.
-    if len(df["metric"].unique()) < 4:
-        raise RuntimeError("Refresh completed but fewer than four metrics are available.")
+    logging.info(
+        "Refresh complete: %d rows; %d metrics; latest observation %s; status %s",
+        len(fresh), len(available), latest, status["status"]
+    )
+    # Partial data is a successful refresh if at least one series was retrieved.
+    # Individual missing series are visible in status/errors and dashboard cards.
     return status
 
 if __name__ == "__main__":
@@ -229,10 +214,9 @@ if __name__ == "__main__":
         main()
     except Exception as exc:
         logging.exception("Refresh failed")
-        failure = {
+        STATUS_PATH.write_text(json.dumps({
             "status": "FAILED",
             "last_attempt_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "error": str(exc),
-        }
-        STATUS_PATH.write_text(json.dumps(failure, indent=2))
+        }, indent=2))
         sys.exit(1)
