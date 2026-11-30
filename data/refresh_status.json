@@ -1,9 +1,9 @@
 {
   "status": "SUCCESS_WITH_WARNINGS",
-  "last_successful_refresh_utc": "2026-11-30T20:17:41+00:00",
-  "refresh_started_utc": "2026-11-30T20:17:40+00:00",
+  "last_successful_refresh_utc": "2026-11-30T21:59:21+00:00",
+  "refresh_started_utc": "2026-11-30T21:59:20+00:00",
   "latest_observation_date": "2025-12-31",
-  "row_count": 165,
+  "row_count": 235,
   "metrics_available": [
     "current_account",
     "fdi",
@@ -14,8 +14,8 @@
   ],
   "errors": [],
   "warnings": [
-    "Non-oil GDP growth and CBUAE base rate are not yet populated. Add verified FCSC/CBUAE observations to data/manual_series.csv."
+    "Non-oil GDP growth and CBUAE base rate are not populated. Add verified FCSC/CBUAE observations to data/manual_series.csv."
   ],
   "validation": "Passed date/value parsing, duplicate handling and broad sanity bounds.",
-  "source_note": "World Bank WDI is used for six automated annual series. FCSC and CBUAE series are optional manual inputs."
+  "source_note": "World Bank WDI supplies GDP growth, inflation, unemployment and FDI. IMF WEO supplies general-government gross debt and current account. FCSC non-oil GDP growth and CBUAE base rate are optional manual inputs."
 }
