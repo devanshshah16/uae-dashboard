@@ -1,8 +1,11 @@
 from pathlib import Path
+from datetime import datetime, timezone
 import json
+
 import pandas as pd
 import plotly.express as px
 import streamlit as st
+
 
 # ============================================================
 # 1. CONFIGURATION
@@ -15,145 +18,158 @@ OBS_FILE = DATA_DIR / "observations.csv"
 META_FILE = DATA_DIR / "refresh_status.json"
 
 st.set_page_config(
-    page_title="UAE Economic Monitor",
+    page_title="UAE Economic Intelligence Monitor",
     page_icon="🇦🇪",
     layout="wide"
 )
 
+st.title("🇦🇪 UAE Economic Intelligence Monitor")
+
+st.caption(
+    "Macroeconomic monitoring | Economic performance | "
+    "Fiscal stability | External competitiveness"
+)
+
+
 # ============================================================
-# 2. ECONOMIC INDICATORS
+# 2. INDICATOR DEFINITIONS
 # ============================================================
 
 METRICS = {
 
     "gdp_growth": {
-        "name": "Real GDP growth",
+        "name": "Real GDP Growth",
+        "category": "Economic Growth",
         "unit": "% year-on-year",
         "frequency": "Annual",
-        "source": "World Bank - World Development Indicators",
+        "source": "World Bank",
         "code": "NY.GDP.MKTP.KD.ZG",
         "kind": "higher",
         "good": "Above 3%",
         "okay": "1% to 3%",
         "poor": "Below 1% or negative",
         "meaning": (
-            "Measures how quickly the UAE economy is expanding. "
-            "Strong growth generally supports employment, incomes, "
-            "business investment and consumer spending."
+            "Measures the expansion of the UAE economy. "
+            "Higher growth generally supports business activity, "
+            "employment, household income and investment."
         )
     },
 
     "non_oil_growth": {
-        "name": "Non-oil GDP growth",
+        "name": "Non-oil GDP Growth",
+        "category": "Economic Growth",
         "unit": "% year-on-year",
         "frequency": "Annual",
-        "source": "UAE Federal Competitiveness and Statistics Centre",
-        "code": "FCSC official series",
+        "source": "FCSC",
+        "code": "Official FCSC series",
         "kind": "higher",
         "good": "Above 4%",
         "okay": "2% to 4%",
         "poor": "Below 2% or negative",
         "meaning": (
-            "Measures economic growth outside the oil sector. "
-            "Strong non-oil growth indicates diversification into "
-            "tourism, manufacturing, logistics, finance and trade."
+            "Measures growth outside the oil sector. "
+            "Strong growth indicates diversification into "
+            "tourism, logistics, manufacturing, finance and trade."
         )
     },
 
     "inflation": {
-        "name": "Consumer price inflation",
+        "name": "Consumer Price Inflation",
+        "category": "Price & Employment",
         "unit": "% year-on-year",
         "frequency": "Annual",
-        "source": "World Bank - World Development Indicators",
+        "source": "World Bank",
         "code": "FP.CPI.TOTL.ZG",
         "kind": "inflation",
         "good": "0% to 2%",
         "okay": "2% to 4%",
-        "poor": "Above 4% or negative",
+        "poor": "Above 4% or deflation",
         "meaning": (
             "Measures how quickly consumer prices increase. "
-            "High inflation reduces purchasing power and increases "
-            "household and business costs."
+            "High inflation reduces purchasing power and "
+            "increases operating costs for businesses."
         )
     },
 
     "unemployment": {
-        "name": "Unemployment rate",
+        "name": "Unemployment Rate",
+        "category": "Price & Employment",
         "unit": "% of labour force",
         "frequency": "Annual",
-        "source": "World Bank - World Development Indicators",
+        "source": "World Bank",
         "code": "SL.UEM.TOTL.ZS",
         "kind": "lower",
         "good": "Below 3%",
         "okay": "3% to 5%",
         "poor": "Above 5%",
         "meaning": (
-            "Measures the share of the labour force actively "
-            "looking for work but unable to find employment. "
-            "Higher unemployment can weaken household income "
-            "and consumer spending."
+            "Measures the share of the labour force unable "
+            "to find work. Higher unemployment can weaken "
+            "household income and consumer demand."
         )
     },
 
     "government_debt": {
-        "name": "Central government debt",
+        "name": "Central Government Debt",
+        "category": "Fiscal & Monetary",
         "unit": "% of GDP",
         "frequency": "Annual",
-        "source": "World Bank - World Development Indicators",
+        "source": "World Bank",
         "code": "GC.DOD.TOTL.GD.ZS",
         "kind": "lower",
         "good": "Below 40%",
         "okay": "40% to 60%",
         "poor": "Above 60%",
         "meaning": (
-            "Compares central government debt with the size of "
-            "the economy. Higher debt can increase interest costs "
-            "and reduce future fiscal flexibility. This is not "
-            "the same as consolidated UAE general government debt."
+            "Measures central government debt relative to GDP. "
+            "Higher debt can increase interest costs and reduce "
+            "future fiscal flexibility. It does not represent "
+            "consolidated general government debt."
         )
     },
 
     "current_account": {
-        "name": "Current account balance",
+        "name": "Current Account Balance",
+        "category": "External Sector",
         "unit": "% of GDP",
         "frequency": "Annual",
-        "source": "World Bank - World Development Indicators",
+        "source": "World Bank",
         "code": "BN.CAB.XOKA.GD.ZS",
         "kind": "higher",
-        "good": "Surplus above 3%",
+        "good": "Above 3%",
         "okay": "0% to 3%",
-        "poor": "Deficit below 0%",
+        "poor": "Below 0%",
         "meaning": (
-            "Measures the UAE's external economic balance, "
-            "including trade, services, income and transfers. "
-            "A surplus means more money is earned from external "
-            "transactions than is spent."
+            "Measures the UAE's external economic balance. "
+            "A surplus means the country earns more from "
+            "external transactions than it spends."
         )
     },
 
     "policy_rate": {
-        "name": "CBUAE base rate",
+        "name": "CBUAE Base Rate",
+        "category": "Fiscal & Monetary",
         "unit": "% per annum",
         "frequency": "As announced",
-        "source": "Central Bank of the UAE",
+        "source": "Central Bank of UAE",
         "code": "CBUAE official series",
         "kind": "context",
         "good": "Context-dependent",
         "okay": "Context-dependent",
         "poor": "Context-dependent",
         "meaning": (
-            "Influences borrowing costs across the economy. "
-            "The UAE dirham is pegged to the US dollar, so "
-            "UAE monetary policy generally follows US Federal "
-            "Reserve interest-rate movements."
+            "Influences borrowing costs across the UAE. "
+            "The dirham's US dollar peg means UAE monetary "
+            "policy generally follows US Federal Reserve policy."
         )
     },
 
     "fdi": {
-        "name": "Net FDI inflows",
+        "name": "Net FDI Inflows",
+        "category": "External Sector",
         "unit": "% of GDP",
         "frequency": "Annual",
-        "source": "World Bank - World Development Indicators",
+        "source": "World Bank",
         "code": "BX.KLT.DINV.WD.GD.ZS",
         "kind": "higher",
         "good": "Above 3%",
@@ -161,15 +177,15 @@ METRICS = {
         "poor": "Below 1% or net outflows",
         "meaning": (
             "Measures net foreign direct investment relative "
-            "to GDP. Strong inflows can bring capital, technology, "
-            "employment and international business connections."
+            "to GDP. Strong inflows can bring capital, "
+            "technology, employment and international connections."
         )
     }
 }
 
 
 # ============================================================
-# 3. DATA LOADING
+# 3. LOAD DATA
 # ============================================================
 
 def load_data():
@@ -187,7 +203,7 @@ def load_data():
         required = {"metric", "date", "value"}
 
         if not required.issubset(df.columns):
-            st.error("Observations CSV has missing required columns.")
+            st.error("Observations CSV is missing required columns.")
             return pd.DataFrame()
 
         df["date"] = pd.to_datetime(
@@ -199,7 +215,7 @@ def load_data():
         )
 
         df = df.dropna(
-            subset=["date", "value", "metric"]
+            subset=["metric", "date", "value"]
         )
 
         return df.sort_values(["metric", "date"])
@@ -217,18 +233,46 @@ def load_status():
         return {}
 
     try:
-
-        return json.loads(
-            META_FILE.read_text()
-        )
+        return json.loads(META_FILE.read_text())
 
     except Exception:
-
         return {}
 
 
+df = load_data()
+refresh = load_status()
+
+if df.empty:
+
+    st.error(
+        "No economic observations available. "
+        "Check data/observations.csv."
+    )
+
+    st.stop()
+
+
 # ============================================================
-# 4. PERFORMANCE CLASSIFICATION
+# 4. DATA FRESHNESS
+# ============================================================
+
+def freshness(date):
+
+    today = pd.Timestamp.now(tz="UTC").tz_localize(None)
+
+    age = (today - pd.Timestamp(date)).days
+
+    if age <= 730:
+        return "Current", "🟢", age
+
+    elif age <= 1095:
+        return "Aging", "🟡", age
+
+    return "Stale", "🔴", age
+
+
+# ============================================================
+# 5. ECONOMIC PERFORMANCE
 # ============================================================
 
 def classify(metric, value):
@@ -238,7 +282,7 @@ def classify(metric, value):
         if value > 3:
             return "Good", "🟢"
 
-        elif value >= 1:
+        if value >= 1:
             return "Okay", "🟡"
 
         return "Poor", "🔴"
@@ -248,7 +292,7 @@ def classify(metric, value):
         if value > 4:
             return "Good", "🟢"
 
-        elif value >= 2:
+        if value >= 2:
             return "Okay", "🟡"
 
         return "Poor", "🔴"
@@ -258,7 +302,7 @@ def classify(metric, value):
         if 0 <= value <= 2:
             return "Good", "🟢"
 
-        elif 0 <= value <= 4:
+        if value <= 4 and value >= 0:
             return "Okay", "🟡"
 
         return "Poor", "🔴"
@@ -268,7 +312,7 @@ def classify(metric, value):
         if value < 3:
             return "Good", "🟢"
 
-        elif value <= 5:
+        if value <= 5:
             return "Okay", "🟡"
 
         return "Poor", "🔴"
@@ -278,7 +322,7 @@ def classify(metric, value):
         if value < 40:
             return "Good", "🟢"
 
-        elif value <= 60:
+        if value <= 60:
             return "Okay", "🟡"
 
         return "Poor", "🔴"
@@ -288,7 +332,7 @@ def classify(metric, value):
         if value > 3:
             return "Good", "🟢"
 
-        elif value >= 0:
+        if value >= 0:
             return "Okay", "🟡"
 
         return "Poor", "🔴"
@@ -298,7 +342,7 @@ def classify(metric, value):
         if value > 3:
             return "Good", "🟢"
 
-        elif value >= 1:
+        if value >= 1:
             return "Okay", "🟡"
 
         return "Poor", "🔴"
@@ -307,10 +351,10 @@ def classify(metric, value):
 
 
 # ============================================================
-# 5. LATEST OBSERVATIONS
+# 6. LATEST OBSERVATION
 # ============================================================
 
-def latest_observation(df, metric):
+def latest_observation(metric):
 
     series = df[
         df["metric"] == metric
@@ -322,7 +366,11 @@ def latest_observation(df, metric):
     return series.iloc[-1]
 
 
-def trend_direction(df, metric):
+# ============================================================
+# 7. TREND CALCULATION
+# ============================================================
+
+def calculate_trend(metric):
 
     series = df[
         df["metric"] == metric
@@ -331,58 +379,69 @@ def trend_direction(df, metric):
     if len(series) < 2:
         return "Insufficient history"
 
-    previous = float(series.iloc[-2]["value"])
-    latest = float(series.iloc[-1]["value"])
+    latest = series.iloc[-1]
+    previous = series.iloc[-2]
 
-    change = latest - previous
+    latest_date = pd.Timestamp(latest["date"])
+    previous_date = pd.Timestamp(previous["date"])
+
+    # Only compare consecutive annual observations.
+    gap = (latest_date - previous_date).days
+
+    if gap > 550:
+        return "Insufficient comparable history"
+
+    # Do not report a current trend using stale data.
+    status, _, _ = freshness(latest_date)
+
+    if status == "Stale":
+        return "Stale observation"
+
+    change = float(latest["value"]) - float(previous["value"])
 
     if abs(change) < 0.01:
         return "Stable"
 
-    if metric in ["inflation", "unemployment", "government_debt"]:
-
-        return "Improving" if change < 0 else "Deteriorating"
-
-    if metric in ["gdp_growth", "non_oil_growth", "fdi", "current_account"]:
+    if metric in [
+        "gdp_growth",
+        "non_oil_growth",
+        "fdi",
+        "current_account"
+    ]:
 
         return "Improving" if change > 0 else "Deteriorating"
 
-    return "Changed"
+    if metric in [
+        "unemployment",
+        "government_debt"
+    ]:
+
+        return "Improving" if change < 0 else "Deteriorating"
+
+    if metric == "inflation":
+
+        # Movement closer to the 2% reference level.
+        previous_distance = abs(float(previous["value"]) - 2)
+        latest_distance = abs(float(latest["value"]) - 2)
+
+        return (
+            "Improving"
+            if latest_distance < previous_distance
+            else "Moving away from 2% reference"
+        )
+
+    return "Context-dependent"
 
 
 # ============================================================
-# 6. DASHBOARD HEADER
-# ============================================================
-
-st.title("🇦🇪 UAE Economic Monitor")
-
-st.caption(
-    "Macroeconomic intelligence dashboard | "
-    "Official and internationally comparable economic indicators"
-)
-
-df = load_data()
-refresh = load_status()
-
-if df.empty:
-
-    st.error(
-        "No observations available. Check data/observations.csv "
-        "in your GitHub repository."
-    )
-
-    st.stop()
-
-
-# ============================================================
-# 7. REFRESH STATUS
+# 8. DATA REFRESH STATUS
 # ============================================================
 
 st.subheader("Data refresh status")
 
-c1, c2, c3 = st.columns(3)
+a, b, c = st.columns(3)
 
-c1.metric(
+a.metric(
     "Last successful refresh (UTC)",
     refresh.get(
         "last_successful_refresh_utc",
@@ -390,16 +449,16 @@ c1.metric(
     )
 )
 
-c2.metric(
-    "Latest observation",
+b.metric(
+    "Latest observation in dataset",
     refresh.get(
         "latest_observation_date",
         "Not available"
     )
 )
 
-c3.metric(
-    "Pipeline status",
+c.metric(
+    "Pipeline result",
     refresh.get(
         "status",
         "Unknown"
@@ -422,10 +481,10 @@ if refresh.get("warnings"):
 
 
 # ============================================================
-# 8. SIDEBAR CONTROLS
+# 9. SIDEBAR
 # ============================================================
 
-st.sidebar.title("Dashboard controls")
+st.sidebar.header("Dashboard controls")
 
 min_date = df["date"].min()
 max_date = df["date"].max()
@@ -458,156 +517,228 @@ view = df[
     & (df["date"] < selected_end)
 ].copy()
 
-st.sidebar.divider()
-
-st.sidebar.caption(
-    "The slider changes the historical chart period. "
-    "Latest KPI values always use the latest available observation."
-)
-
 
 # ============================================================
-# 9. EXECUTIVE ECONOMIC SUMMARY
+# 10. EXECUTIVE OVERVIEW
 # ============================================================
 
-st.subheader("Executive economic overview")
+st.divider()
 
-good_count = 0
-okay_count = 0
-poor_count = 0
-available_count = 0
+st.header("Executive Economic Overview")
+
+good = 0
+okay = 0
+poor = 0
+stale = 0
+missing = 0
+current = 0
 
 for key, cfg in METRICS.items():
 
     if cfg["kind"] == "context":
         continue
 
-    row = latest_observation(df, key)
+    row = latest_observation(key)
 
     if row is None:
+
+        missing += 1
         continue
 
-    available_count += 1
+    freshness_label, _, _ = freshness(row["date"])
 
-    label, emoji = classify(
+    if freshness_label == "Stale":
+
+        stale += 1
+        continue
+
+    current += 1
+
+    performance, _ = classify(
         key,
         float(row["value"])
     )
 
-    if label == "Good":
-        good_count += 1
+    if performance == "Good":
+        good += 1
 
-    elif label == "Okay":
-        okay_count += 1
+    elif performance == "Okay":
+        okay += 1
 
-    elif label == "Poor":
-        poor_count += 1
+    elif performance == "Poor":
+        poor += 1
 
 
-a, b, c, d = st.columns(4)
+cols = st.columns(5)
 
-a.metric("Indicators available", available_count)
-
-b.metric("Good", good_count)
-
-c.metric("Needs monitoring", okay_count)
-
-d.metric("Requires attention", poor_count)
+cols[0].metric("Usable indicators", current)
+cols[1].metric("Good", good)
+cols[2].metric("Okay", okay)
+cols[3].metric("Poor", poor)
+cols[4].metric("Stale / Missing", stale + missing)
 
 st.caption(
-    "Classifications use simplified analytical thresholds. "
-    "They are not official UAE government targets or credit ratings. "
-    "The indicators are not combined into a single economic score."
+    "Only indicators with non-stale observations are included "
+    "in the performance summary. Missing and stale indicators "
+    "are excluded. These classifications are analytical "
+    "heuristics, not official government targets."
 )
 
 
 # ============================================================
-# 10. ECONOMIC SCORECARD
+# 11. DATA QUALITY SUMMARY
+# ============================================================
+
+st.subheader("Data quality overview")
+
+quality_rows = []
+
+for key, cfg in METRICS.items():
+
+    row = latest_observation(key)
+
+    if row is None:
+
+        quality_rows.append({
+            "Indicator": cfg["name"],
+            "Latest observation": "Unavailable",
+            "Data freshness": "Missing",
+            "Performance": "Not assessed",
+            "Source": cfg["source"]
+        })
+
+        continue
+
+    fresh_label, fresh_icon, age = freshness(row["date"])
+
+    performance, _ = classify(
+        key,
+        float(row["value"])
+    )
+
+    quality_rows.append({
+        "Indicator": cfg["name"],
+        "Latest observation": row["date"].strftime("%Y-%m-%d"),
+        "Data freshness": f"{fresh_icon} {fresh_label}",
+        "Performance": performance,
+        "Source": row.get("source", cfg["source"])
+    })
+
+quality_df = pd.DataFrame(quality_rows)
+
+st.dataframe(
+    quality_df,
+    use_container_width=True,
+    hide_index=True
+)
+
+
+# ============================================================
+# 12. ECONOMIC SCORECARD BY CATEGORY
 # ============================================================
 
 st.divider()
 
-st.subheader("Economic scorecard")
+st.header("Economic Performance Scorecard")
 
-cols = st.columns(4)
+categories = [
+    "Economic Growth",
+    "Price & Employment",
+    "Fiscal & Monetary",
+    "External Sector"
+]
 
-for i, (key, cfg) in enumerate(METRICS.items()):
+for category in categories:
 
-    row = latest_observation(df, key)
+    st.subheader(category)
 
-    with cols[i % 4]:
+    category_metrics = [
+        (key, cfg)
+        for key, cfg in METRICS.items()
+        if cfg["category"] == category
+    ]
 
-        st.markdown(f"### {cfg['name']}")
+    columns = st.columns(2)
 
-        if row is None:
+    for i, (key, cfg) in enumerate(category_metrics):
 
-            st.metric(
-                "Latest observation",
-                "N/A"
-            )
+        row = latest_observation(key)
 
-            st.warning(
-                "No published observation available. "
-                "Check source availability."
-            )
+        with columns[i % 2]:
 
-        else:
+            st.markdown(f"### {cfg['name']}")
+
+            if row is None:
+
+                st.warning(
+                    "No published observation available."
+                )
+
+                continue
 
             value = float(row["value"])
 
-            label, emoji = classify(
+            performance, emoji = classify(
                 key,
                 value
             )
 
+            fresh_label, fresh_icon, age = freshness(
+                row["date"]
+            )
+
             st.metric(
-                "Latest value",
+                "Latest published value",
                 f"{value:,.2f} {cfg['unit']}"
             )
 
-            st.caption(
-                f"{emoji} **{label}**"
+            st.write(
+                f"{emoji} **Performance: {performance}**"
+            )
+
+            st.write(
+                f"{fresh_icon} **Data freshness: {fresh_label}**"
             )
 
             st.caption(
-                f"Observation date: {row['date'].date()}"
+                f"Observation: {row['date'].date()} | "
+                f"Approximately {age} days old"
             )
 
-            direction = trend_direction(df, key)
+            if fresh_label == "Stale":
 
-            st.caption(
-                f"Trend: **{direction}**"
-            )
+                st.error(
+                    "Historical observation only. "
+                    "Excluded from the executive assessment."
+                )
 
-        st.caption(
-            f"🟢 Good: {cfg['good']}"
-        )
+            else:
 
-        st.caption(
-            f"🟡 Okay: {cfg['okay']}"
-        )
-
-        st.caption(
-            f"🔴 Poor: {cfg['poor']}"
-        )
-
-        with st.expander("Why this matters"):
-
-            st.write(cfg["meaning"])
-
-            st.write(f"**Unit:** {cfg['unit']}")
-
-            st.write(f"**Frequency:** {cfg['frequency']}")
-
-            st.write(f"**Source:** {cfg['source']}")
-
-            st.write(f"**Series code:** `{cfg['code']}`")
-
-            if row is not None:
+                trend = calculate_trend(key)
 
                 st.write(
-                    f"**Latest observation:** {row['date'].date()}"
+                    f"**Direction:** {trend}"
                 )
+
+            st.caption(
+                f"Good: {cfg['good']} | "
+                f"Okay: {cfg['okay']} | "
+                f"Poor: {cfg['poor']}"
+            )
+
+            with st.expander("Why this matters and data details"):
+
+                st.write(cfg["meaning"])
+
+                st.write(f"**Unit:** {cfg['unit']}")
+
+                st.write(f"**Frequency:** {cfg['frequency']}")
+
+                st.write(
+                    f"**Source:** {row.get('source', cfg['source'])}"
+                )
+
+                st.write(f"**Series code:** `{cfg['code']}`")
 
                 if "source_url" in row:
 
@@ -615,14 +746,14 @@ for i, (key, cfg) in enumerate(METRICS.items()):
                         f"**Source URL:** {row['source_url']}"
                     )
 
+    st.divider()
+
 
 # ============================================================
-# 11. HISTORICAL ECONOMIC TRENDS
+# 13. HISTORICAL TRENDS
 # ============================================================
 
-st.divider()
-
-st.subheader("Historical economic trends")
+st.header("Historical Economic Trends")
 
 for key, cfg in METRICS.items():
 
@@ -631,7 +762,7 @@ for key, cfg in METRICS.items():
     ].sort_values("date")
 
     with st.expander(
-        f"{cfg['name']} | Historical trend",
+        cfg["name"],
         expanded=key in [
             "gdp_growth",
             "inflation",
@@ -642,7 +773,7 @@ for key, cfg in METRICS.items():
         if series.empty:
 
             st.info(
-                "No observations available in the selected period."
+                "No observations available for this period."
             )
 
             continue
@@ -668,92 +799,74 @@ for key, cfg in METRICS.items():
             use_container_width=True
         )
 
-        latest = series.iloc[-1]
+        last = series.iloc[-1]
 
         st.caption(
             f"Units: {cfg['unit']} | "
             f"Frequency: {cfg['frequency']} | "
-            f"Source: {cfg['source']} | "
-            f"Latest observation: {latest['date'].date()}"
+            f"Source: {last.get('source', cfg['source'])} | "
+            f"Latest observation: {last['date'].date()}"
         )
 
         st.write(cfg["meaning"])
 
 
 # ============================================================
-# 12. DATA METHODOLOGY
+# 14. METHODOLOGY
 # ============================================================
 
 st.divider()
 
-st.subheader("Data methodology and interpretation")
+st.header("Methodology and Definitions")
 
-with st.expander("How to interpret this dashboard"):
+with st.expander("Economic indicator methodology"):
 
     st.markdown("""
-    **GDP growth**
+    **GDP growth:** Annual percentage change in real GDP.
+    Published by the World Bank. No additional growth calculation
+    is performed.
 
-    Annual percentage change in real GDP, as published by the World Bank.
-    Higher growth generally indicates economic expansion.
+    **Inflation:** Annual percentage change in consumer prices.
+    This is not the CPI index level.
 
-    **Inflation**
+    **Unemployment:** World Bank modeled ILO estimate.
 
-    Annual percentage change in consumer prices.
-    This is an inflation rate, not the CPI index level.
+    **Government debt:** Central government debt as a percentage
+    of GDP. Not equivalent to consolidated general government debt.
 
-    **Unemployment**
+    **Current account:** Current account balance as a percentage
+    of GDP.
 
-    Percentage of the total labour force unemployed.
-    This series uses the World Bank's modeled ILO estimate.
+    **FDI:** Net foreign direct investment inflows as a percentage
+    of GDP.
 
-    **Government debt**
-
-    Central government debt as a percentage of GDP.
-    This must not be confused with consolidated general government debt.
-
-    **Current account**
-
-    Current account balance expressed as a percentage of GDP.
-    Positive values represent a surplus; negative values represent a deficit.
-
-    **FDI**
-
-    Net foreign direct investment inflows as a percentage of GDP.
-    Negative values can indicate net outflows.
-
-    **Exchange rate**
-
-    No exchange-rate chart is currently included.
-    If introduced, quotation will be AED per 1 USD (AED/USD).
+    **Exchange rate:** No exchange rate is currently charted.
+    If introduced, use AED per 1 USD (AED/USD).
     The UAE dirham is pegged at approximately AED 3.6725 per USD.
 
-    **Index rebasing**
+    **Index rebasing:** No indices are rebased.
 
-    No indices are rebased in this dashboard.
-    Published growth rates and GDP ratios are shown in their original units.
+    **Data frequency:** Most World Bank observations are annual.
+    Daily pipeline execution does not mean daily statistical updates.
 
-    **Frequency**
+    **Data freshness:** Current means no more than two years old;
+    Aging means two to three years; Stale means more than three years.
+    These are dashboard monitoring conventions, not official
+    publication-quality assessments.
 
-    World Bank observations are annual.
-    Daily pipeline refreshes do not mean the underlying economic
-    statistics are updated daily.
-
-    **Performance classifications**
-
-    Good/Okay/Poor thresholds are simplified analytical heuristics.
-    They are not official UAE government targets.
+    **Performance thresholds:** Good/Okay/Poor classifications
+    are simplified analytical heuristics, not official UAE
+    government targets or credit ratings.
     """)
 
 
 # ============================================================
-# 13. DOWNLOAD DATA
+# 15. DOWNLOAD DATA
 # ============================================================
 
-st.divider()
+st.header("Download Data")
 
-st.subheader("Download economic data")
-
-with st.expander("Download source observations and metadata"):
+with st.expander("Download underlying observations"):
 
     st.download_button(
         "Download observations CSV",
@@ -774,14 +887,12 @@ with st.expander("Download source observations and metadata"):
 
 
 # ============================================================
-# 14. FOOTER
+# 16. FOOTER
 # ============================================================
 
 st.divider()
 
 st.caption(
-    "UAE Economic Monitor | Data sources: World Bank, "
-    "Federal Competitiveness and Statistics Centre, "
-    "Central Bank of the UAE. "
-    "Source availability and publication schedules vary."
+    "UAE Economic Intelligence Monitor | "
+    "World Bank | FCSC | Central Bank of the UAE"
 )
