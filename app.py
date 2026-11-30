@@ -489,34 +489,61 @@ if refresh.get("warnings"):
 # 9. SIDEBAR CONTROLS
 # ============================================================
 
-st.sidebar.header("Dashboard controls")
+st.sidebar.header("Dashboard Controls")
 
-min_date = df["date"].min()
+# Let users select a predefined historical period.
+period_options = [
+    "Current Live",
+    "Last 24 Hours",
+    "Last Week",
+    "Last Month",
+    "Last Year",
+    "Last 5 Years"
+]
+
+selected_period = st.sidebar.selectbox(
+    "Select historical period",
+    period_options,
+    index=0
+)
+
+# Use the latest available observation as the reference date.
 max_date = df["date"].max()
 
-default_start = max(
-    min_date,
-    max_date - pd.DateOffset(years=10)
-)
+# Calculate the beginning of the selected period.
+if selected_period == "Current Live":
+    selected_start = df["date"].min()
 
-date_range = st.sidebar.slider(
-    "Historical sample period",
-    min_value=min_date.date(),
-    max_value=max_date.date(),
-    value=(default_start.date(), max_date.date()),
-    format="YYYY-MM-DD"
-)
+elif selected_period == "Last 24 Hours":
+    selected_start = max_date - pd.Timedelta(hours=24)
 
-selected_start = pd.Timestamp(date_range[0])
+elif selected_period == "Last Week":
+    selected_start = max_date - pd.Timedelta(days=7)
 
-selected_end = (
-    pd.Timestamp(date_range[1]) + pd.Timedelta(days=1)
-)
+elif selected_period == "Last Month":
+    selected_start = max_date - pd.DateOffset(months=1)
 
+elif selected_period == "Last Year":
+    selected_start = max_date - pd.DateOffset(years=1)
+
+elif selected_period == "Last 5 Years":
+    selected_start = max_date - pd.DateOffset(years=5)
+
+# Filter historical charts using the selected period.
 view = df[
     (df["date"] >= selected_start)
-    & (df["date"] < selected_end)
+    & (df["date"] <= max_date)
 ].copy()
+
+st.sidebar.caption(
+    f"Showing data from {selected_start.strftime('%d %b %Y')} "
+    f"to {max_date.strftime('%d %b %Y')}."
+)
+
+st.sidebar.caption(
+    "Current Live means the latest available published data, "
+    "not a real-time data feed."
+)
 
 
 # ============================================================
