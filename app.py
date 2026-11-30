@@ -305,6 +305,9 @@ def classify(metric, value):
             return "Okay", "🟡"
         return "Poor", "🔴"
 
+    if metric == "policy_rate":
+        return "Context-dependent", "⚪"
+
     if metric == "current_account":
         if value > 3:
             return "Good", "🟢"
@@ -467,6 +470,27 @@ def observation_age_text(date_value):
     return f"{pd.Timestamp(date_value).year} data · {days:,} days since observation"
 
 
+def status_badge(metric_key, value):
+    """Show an indicative traffic-light reading, not an official rating."""
+    label, _ = classify(metric_key, value)
+
+    if label == "Good":
+        color, background, symbol = "#146c43", "#d1e7dd", "●"
+    elif label == "Okay":
+        color, background, symbol = "#8a5a00", "#fff3cd", "●"
+    elif label == "Poor":
+        color, background, symbol = "#b02a37", "#f8d7da", "●"
+    else:
+        color, background, symbol = "#495057", "#e2e3e5", "●"
+
+    st.markdown(
+        f'<span style="display:inline-block;padding:5px 11px;'
+        f'border-radius:14px;background:{background};color:{color};'
+        f'font-weight:700;font-size:0.82rem;">{symbol} {label}</span>',
+        unsafe_allow_html=True
+    )
+
+
 def metric_card(metric_key, config):
     row = latest_observation(metric_key)
     st.markdown(f"#### {config['name']}")
@@ -481,13 +505,24 @@ def metric_card(metric_key, config):
 
     value = float(row["value"])
     st.metric("Latest published figure", f"{value:,.2f} {config['unit']}")
+    status_badge(metric_key, value)
     st.caption(f"{observation_age_text(row['date'])} · {row.get('source', config['source'])}")
     st.write(f"**In simple terms:** {plain_interpretation(metric_key, value)}")
-    st.caption(f"Indicator reading: {short_label(metric_key, value)}")
+    st.caption(f"Reading: {short_label(metric_key, value)}")
 
     with st.expander("What does this measure?"):
         st.write(config["meaning"])
         st.write(f"**How often it is published:** {config['frequency']}")
+        st.write(
+            f"**Traffic-light guideposts:** Good: {config['good']} · "
+            f"Okay: {config['okay']} · Poor: {config['poor']}"
+        )
+        st.caption(
+            "These thresholds are dashboard interpretation rules, not official "
+            "targets. A favourable reading does not by itself prove the economy "
+            "is healthy, and some indicators (especially interest rates and "
+            "external surpluses) require context."
+        )
         st.write(f"**Source:** {row.get('source', config['source'])}")
         st.write(f"**Series:** `{row.get('source_code', config['code'])}`")
         if metric_key in ["government_debt", "current_account"]:
@@ -551,6 +586,22 @@ st.info(
     "Most national economic statistics are published annually or quarterly."
 )
 
+# Explain the traffic-light guide before showing the headline metrics.
+st.markdown(
+    "**Indicator guide**  "
+    '<span style="color:#198754;font-weight:700;">🟢 Good</span> · '
+    '<span style="color:#b58105;font-weight:700;">🟡 Okay</span> · '
+    '<span style="color:#dc3545;font-weight:700;">🔴 Poor</span> · '
+    "Grey means context-dependent or not rated.",
+    unsafe_allow_html=True
+)
+st.caption(
+    "These are simplified guideposts for quick interpretation, not official "
+    "government ratings or a complete assessment of economic health. "
+    "Thresholds differ by indicator and should be interpreted alongside trends, "
+    "data quality and the wider economic context."
+)
+
 # Headline metrics: make the key numbers visible immediately.
 headline_metrics = [
     ("gdp_growth", "Economic growth"),
@@ -568,11 +619,13 @@ for index, (metric_key, label) in enumerate(headline_metrics):
             st.metric(label, "Not available")
         else:
             config = METRICS[metric_key]
+            metric_value = float(row["value"])
             st.metric(
                 label,
-                f"{float(row['value']):,.2f}%",
-                help=f"{config['name']}. {plain_interpretation(metric_key, float(row['value']))}"
+                f"{metric_value:,.2f}%",
+                help=f"{config['name']}. {plain_interpretation(metric_key, metric_value)}"
             )
+            status_badge(metric_key, metric_value)
             st.caption(f"Latest: {pd.Timestamp(row['date']).year}")
 
 st.divider()
