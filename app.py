@@ -23,10 +23,9 @@ st.set_page_config(
     layout="wide"
 )
 
-st.title("🇦🇪 UAE Economic Intelligence Monitor")
+st.title("🇦🇪 UAE Economy Dashboard")
 st.caption(
-    "Macroeconomic monitoring | Economic performance | "
-    "Fiscal stability | External competitiveness"
+    "A clear, plain-English view of the UAE economy"
 )
 st.info(
     "Debt and current-account history use IMF World Economic Outlook "
@@ -381,298 +380,254 @@ def format_date_axis(fig):
 
 
 # ============================================================
-# DATA REFRESH STATUS
+# SIMPLE, PLAIN-LANGUAGE DASHBOARD
 # ============================================================
 
-st.subheader("Data refresh status")
-col_a, col_b, col_c = st.columns(3)
+def plain_interpretation(metric, value):
+    """Explain each measure in everyday economic language."""
+    if metric == "gdp_growth":
+        if value > 3:
+            return "The economy is expanding at a solid pace. Businesses may see stronger demand and more opportunities."
+        if value > 0:
+            return "The economy is growing, but at a more moderate pace. Watch whether growth accelerates or slows."
+        return "The economy is shrinking. This can put pressure on jobs, sales and business investment."
 
-col_a.metric(
-    "Last successful refresh (UTC)",
-    refresh.get("last_successful_refresh_utc", "Not recorded")
-)
-col_b.metric(
-    "Latest observation in dataset",
-    refresh.get("latest_observation_date", "Not available")
-)
-col_c.metric("Pipeline result", refresh.get("status", "Unknown"))
+    if metric == "non_oil_growth":
+        if value > 4:
+            return "Non-oil activity is expanding strongly, supporting diversification beyond oil."
+        if value >= 0:
+            return "Non-oil activity is growing, but the pace is moderate."
+        return "Non-oil activity is contracting, which may indicate weaker momentum in the wider economy."
 
-if refresh.get("errors"):
-    with st.expander("Data retrieval errors"):
+    if metric == "inflation":
+        if value < 0:
+            return "Average prices are falling. This is called deflation; it can help consumers in the short term but may signal weak demand."
+        if value <= 2:
+            return "Prices are rising slowly. This generally makes household and business costs easier to plan."
+        if value <= 4:
+            return "Prices are rising at a noticeable pace. Households and businesses may feel some cost pressure."
+        return "Prices are rising quickly. This can reduce purchasing power and increase operating costs."
+
+    if metric == "unemployment":
+        if value < 3:
+            return "A relatively small share of people in the labour force are looking for work but cannot find a job."
+        if value <= 5:
+            return "Unemployment is moderate. It is useful to monitor whether it is rising or falling."
+        return "A larger share of the labour force is unable to find work, which can weaken household income and spending."
+
+    if metric == "government_debt":
+        if value < 40:
+            return "General government gross debt is relatively low compared with the size of the economy. This can leave more room to respond to shocks."
+        if value <= 60:
+            return "Debt is a meaningful share of the economy. The ability to service it depends on revenues, interest costs and economic growth."
+        return "Debt is high relative to the economy. Interest costs and future borrowing needs deserve closer attention."
+
+    if metric == "current_account":
+        if value > 3:
+            return "The UAE receives more from trade, income and transfers with the rest of the world than it pays out. This is an external surplus."
+        if value >= 0:
+            return "The external account is around balance or in modest surplus. Receipts from abroad are broadly keeping pace with payments."
+        return "The UAE is paying more abroad than it receives through current external transactions. This is an external deficit."
+
+    if metric == "fdi":
+        if value > 3:
+            return "Net foreign investment is a sizeable share of the economy. It can bring capital, expertise, technology and jobs."
+        if value >= 1:
+            return "The UAE is receiving net foreign investment, but the inflow is moderate relative to GDP."
+        return "Net foreign investment is low or negative relative to GDP. Look at the trend and the types of investment involved."
+
+    if metric == "policy_rate":
+        return "The policy rate influences borrowing costs. Because the dirham is pegged to the US dollar, UAE rates generally move in line with US monetary policy."
+    return "No plain-language interpretation is available for this indicator."
+
+
+def short_label(metric, value):
+    """Use cautious labels; these are dashboard guideposts, not official ratings."""
+    if metric in ["gdp_growth", "non_oil_growth", "fdi", "current_account"]:
+        if metric == "current_account":
+            return ("Surplus" if value > 0 else "Deficit" if value < 0 else "Balanced")
+        if metric == "fdi":
+            return ("Strong inflow" if value > 3 else "Positive inflow" if value > 0 else "Net outflow")
+        if value > (3 if metric == "gdp_growth" else 4):
+            return "Faster growth"
+        if value > 0:
+            return "Growing"
+        return "Contracting"
+    if metric == "inflation":
+        return "Falling prices" if value < 0 else "Low inflation" if value <= 2 else "Moderate inflation" if value <= 4 else "High inflation"
+    if metric == "unemployment":
+        return "Lower unemployment" if value < 3 else "Moderate unemployment" if value <= 5 else "Higher unemployment"
+    if metric == "government_debt":
+        return "Lower debt ratio" if value < 40 else "Moderate debt ratio" if value <= 60 else "Higher debt ratio"
+    return "Context-dependent"
+
+
+def observation_age_text(date_value):
+    days = max(0, (pd.Timestamp.now(tz="UTC").tz_localize(None) - pd.Timestamp(date_value)).days)
+    return f"{pd.Timestamp(date_value).year} data · {days:,} days since observation"
+
+
+def metric_card(metric_key, config):
+    row = latest_observation(metric_key)
+    st.markdown(f"#### {config['name']}")
+
+    if row is None:
+        st.info("Data not available yet")
+        st.caption(
+            "This indicator is on the dashboard's roadmap. It will appear "
+            "once a verified official observation is added."
+        )
+        return
+
+    value = float(row["value"])
+    st.metric("Latest published figure", f"{value:,.2f} {config['unit']}")
+    st.caption(f"{observation_age_text(row['date'])} · {row.get('source', config['source'])}")
+    st.write(f"**In simple terms:** {plain_interpretation(metric_key, value)}")
+    st.caption(f"Indicator reading: {short_label(metric_key, value)}")
+
+    with st.expander("What does this measure?"):
+        st.write(config["meaning"])
+        st.write(f"**How often it is published:** {config['frequency']}")
+        st.write(f"**Source:** {row.get('source', config['source'])}")
+        st.write(f"**Series:** `{row.get('source_code', config['code'])}`")
+        if metric_key in ["government_debt", "current_account"]:
+            st.write("**IMF vintage:** October 2026 WEO. Actual observations only; forecasts are excluded.")
+        if "source_url" in row and pd.notna(row["source_url"]):
+            st.write(f"**Source reference:** {row['source_url']}")
+
+
+# Data refresh status, placed in a compact expandable panel.
+with st.expander("Data update and reliability", expanded=False):
+    status_cols = st.columns(3)
+    status_cols[0].metric(
+        "Last pipeline refresh (UTC)",
+        str(refresh.get("last_successful_refresh_utc", "Not recorded"))[:19].replace("T", " ")
+    )
+    status_cols[1].metric(
+        "Latest observation in dataset",
+        refresh.get("latest_observation_date", "Not available")
+    )
+    status_cols[2].metric("Pipeline result", refresh.get("status", "Unknown"))
+
+    if refresh.get("errors"):
         for error in refresh["errors"]:
             st.error(error)
-
-if refresh.get("warnings"):
-    with st.expander("Data quality warnings"):
+    if refresh.get("warnings"):
         for warning in refresh["warnings"]:
             st.warning(warning)
 
-
-# ============================================================
-# SIDEBAR: HISTORICAL PERIOD FILTER
-# ============================================================
-
-st.sidebar.header("Dashboard Controls")
-
-period_options = [
-    "Latest Available",
-    "Last 24 Hours",
-    "Last Week",
-    "Last Month",
-    "Last Year",
-    "Last 5 Years"
-]
-
-selected_period = st.sidebar.selectbox(
-    "Select historical period",
-    period_options,
-    index=0
-)
-
+# Sidebar: only use periods that make sense for mostly annual macro data.
+st.sidebar.header("Explore the data")
+period_options = ["All available history", "Last 5 years", "Last 10 years"]
+selected_period = st.sidebar.selectbox("Chart time range", period_options, index=0)
 today_utc = pd.Timestamp.now(tz="UTC").tz_localize(None)
-latest_dataset_date = df["date"].max()
 
-if selected_period == "Latest Available":
+if selected_period == "All available history":
     view = df.copy()
-    st.sidebar.success(
-        "Showing all available historical observations. "
-        "Scorecards show the latest published value."
-    )
+elif selected_period == "Last 5 years":
+    view = df[df["date"] >= today_utc - pd.DateOffset(years=5)].copy()
 else:
-    if selected_period == "Last 24 Hours":
-        period_start = today_utc - pd.Timedelta(hours=24)
-    elif selected_period == "Last Week":
-        period_start = today_utc - pd.Timedelta(days=7)
-    elif selected_period == "Last Month":
-        period_start = today_utc - pd.DateOffset(months=1)
-    elif selected_period == "Last Year":
-        period_start = today_utc - pd.DateOffset(years=1)
-    else:
-        period_start = today_utc - pd.DateOffset(years=5)
-
-    view = df[
-        (df["date"] >= period_start) &
-        (df["date"] <= today_utc)
-    ].copy()
-
-    st.sidebar.caption(
-        f"{period_start.strftime('%d %b %Y')} – "
-        f"{today_utc.strftime('%d %b %Y')}"
-    )
-
-    if view.empty:
-        st.sidebar.warning(
-            "No observations were published in this time window. "
-            "Many UAE macroeconomic indicators are annual."
-        )
-    else:
-        st.sidebar.success(f"{len(view):,} observations in this period.")
+    view = df[df["date"] >= today_utc - pd.DateOffset(years=10)].copy()
 
 st.sidebar.caption(
-    "Scorecards always show the latest available published figures. "
-    "The period selector filters historical charts only. "
-    "Latest Available does not mean real-time data."
+    "Most indicators are published annually. The cards always show the "
+    "latest available published figure; this selector changes the charts only."
 )
 
+# Header explanation: make the dashboard understandable without prior economics knowledge.
+st.divider()
+st.header("UAE economy at a glance")
+st.write(
+    "This dashboard tracks the UAE economy using official and international "
+    "data. The figures below answer seven practical questions: Is the economy "
+    "growing? Are prices rising? Are people finding work? How much debt does "
+    "government carry? Is money flowing into the country? And how much is the "
+    "government collecting and spending?"
+)
+st.info(
+    "**How to read this page:** Each card shows the latest published figure, "
+    "when it relates to, and what it means in everyday language. A newer "
+    "pipeline refresh does not mean the underlying statistic is new. "
+    "Most national economic statistics are published annually or quarterly."
+)
 
-# ============================================================
-# EXECUTIVE OVERVIEW
-# ============================================================
+# Headline metrics: make the key numbers visible immediately.
+headline_metrics = [
+    ("gdp_growth", "Economic growth"),
+    ("inflation", "Price increases"),
+    ("unemployment", "Unemployment"),
+    ("government_debt", "Government debt"),
+    ("current_account", "External balance"),
+    ("fdi", "Foreign investment"),
+]
+headline_cols = st.columns(3)
+for index, (metric_key, label) in enumerate(headline_metrics):
+    row = latest_observation(metric_key)
+    with headline_cols[index % 3]:
+        if row is None:
+            st.metric(label, "Not available")
+        else:
+            config = METRICS[metric_key]
+            st.metric(
+                label,
+                f"{float(row['value']):,.2f}%",
+                help=f"{config['name']}. {plain_interpretation(metric_key, float(row['value']))}"
+            )
+            st.caption(f"Latest: {pd.Timestamp(row['date']).year}")
 
 st.divider()
-st.header("Executive Economic Overview")
-
-good = okay = poor = stale = missing = current = 0
-
-for metric_key, metric_config in METRICS.items():
-    if metric_config["kind"] == "context":
-        continue
-
-    row = latest_observation(metric_key)
-
-    if row is None:
-        missing += 1
-        continue
-
-    freshness_label, _, _ = freshness(row["date"])
-    if freshness_label == "Stale":
-        stale += 1
-        continue
-
-    current += 1
-    performance, _ = classify(metric_key, float(row["value"]))
-
-    if performance == "Good":
-        good += 1
-    elif performance == "Okay":
-        okay += 1
-    elif performance == "Poor":
-        poor += 1
-
-overview_cols = st.columns(5)
-overview_cols[0].metric("Usable indicators", current)
-overview_cols[1].metric("Good", good)
-overview_cols[2].metric("Okay", okay)
-overview_cols[3].metric("Poor", poor)
-overview_cols[4].metric("Stale / Missing", stale + missing)
-
-st.caption(
-    "Only non-stale indicators are included in the performance summary. "
-    "Missing and stale indicators are excluded. Classifications are "
-    "analytical heuristics, not official government targets."
+st.header("Understand the key indicators")
+st.write(
+    "Start with these indicators to understand the overall health of the "
+    "economy. No single number tells the whole story; read them together."
 )
 
-
-# ============================================================
-# DATA QUALITY OVERVIEW
-# ============================================================
-
-st.subheader("Data quality overview")
-
-quality_rows = []
-
-for metric_key, metric_config in METRICS.items():
-    row = latest_observation(metric_key)
-
-    if row is None:
-        quality_rows.append({
-            "Indicator": metric_config["name"],
-            "Coverage": "Unavailable",
-            "Latest observation": "Unavailable",
-            "Value": "Unavailable",
-            "Data freshness": "Missing",
-            "Performance": "Not assessed",
-            "Source": metric_config["source"]
-        })
-        continue
-
-    freshness_label, freshness_icon, age_days = freshness(row["date"])
-
-    if freshness_label == "Stale":
-        performance = "Not assessed"
-    elif metric_config["kind"] == "context":
-        performance = "Context-dependent"
-    else:
-        performance, _ = classify(metric_key, float(row["value"]))
-
-    metric_history = df[df["metric"] == metric_key]
-    coverage = (
-        f"{metric_history['date'].min().year}–"
-        f"{metric_history['date'].max().year} "
-        f"({len(metric_history)} obs.)"
-    )
-
-    quality_rows.append({
-        "Indicator": metric_config["name"],
-        "Coverage": coverage,
-        "Latest observation": row["date"].strftime("%Y-%m-%d"),
-        "Value": f"{float(row['value']):,.2f} {metric_config['unit']}",
-        "Data freshness": f"{freshness_icon} {freshness_label}",
-        "Performance": performance,
-        "Source": row.get("source", metric_config["source"])
-    })
-
-quality_df = pd.DataFrame(quality_rows)
-
-st.dataframe(
-    quality_df,
-    use_container_width=True,
-    hide_index=True,
-    height=310,
-    column_config={
-        "Indicator": st.column_config.TextColumn(width="medium"),
-        "Coverage": st.column_config.TextColumn(width="medium"),
-        "Latest observation": st.column_config.TextColumn(width="small"),
-        "Value": st.column_config.TextColumn(width="medium"),
-        "Data freshness": st.column_config.TextColumn(width="small"),
-        "Performance": st.column_config.TextColumn(width="small"),
-        "Source": st.column_config.TextColumn(width="medium")
-    }
-)
-
-
-# ============================================================
-# ECONOMIC PERFORMANCE SCORECARD
-# ============================================================
-
-st.divider()
-st.header("Economic Performance Scorecard")
-
-categories = [
-    "Economic Growth",
-    "Price & Employment",
-    "Fiscal & Monetary",
-    "External Sector"
+sections = [
+    ("1. Is the economy growing?", ["gdp_growth", "non_oil_growth"]),
+    ("2. Are prices and jobs stable?", ["inflation", "unemployment"]),
+    ("3. Is government debt manageable?", ["government_debt", "policy_rate"]),
+    ("4. Is the UAE earning and attracting money from abroad?", ["current_account", "fdi"]),
 ]
 
-for category in categories:
-    st.subheader(category)
+for title, keys in sections:
+    st.subheader(title)
+    cols = st.columns(2)
+    for idx, metric_key in enumerate(keys):
+        with cols[idx]:
+            metric_card(metric_key, METRICS[metric_key])
 
-    category_metrics = [
-        (key, config)
-        for key, config in METRICS.items()
-        if config["category"] == category
-    ]
+st.divider()
+st.header("Data coverage and quality")
+st.write(
+    "This table shows how far back the available history goes and the date "
+    "of the latest published figure. It helps distinguish a recent automated "
+    "refresh from a recent economic observation."
+)
 
-    scorecard_cols = st.columns(2)
+quality_rows = []
+for metric_key, config in METRICS.items():
+    series = df[df["metric"] == metric_key].sort_values("date")
+    if series.empty:
+        quality_rows.append({
+            "Indicator": config["name"],
+            "History available": "Not yet available",
+            "Latest data year": "—",
+            "Latest value": "—",
+            "Source": config["source"],
+        })
+    else:
+        last = series.iloc[-1]
+        quality_rows.append({
+            "Indicator": config["name"],
+            "History available": f"{series['date'].min().year}–{series['date'].max().year} ({len(series)} observations)",
+            "Latest data year": str(pd.Timestamp(last["date"]).year),
+            "Latest value": f"{float(last['value']):,.2f} {config['unit']}",
+            "Source": last.get("source", config["source"]),
+        })
 
-    for index, (metric_key, config) in enumerate(category_metrics):
-        row = latest_observation(metric_key)
+st.dataframe(pd.DataFrame(quality_rows), use_container_width=True, hide_index=True)
 
-        with scorecard_cols[index % 2]:
-            st.markdown(f"### {config['name']}")
-
-            if row is None:
-                st.warning("No published observation available.")
-                continue
-
-            value = float(row["value"])
-            freshness_label, freshness_icon, age_days = freshness(row["date"])
-
-            if freshness_label == "Stale":
-                performance, emoji = "Not assessed", "⚪"
-            elif config["kind"] == "context":
-                performance, emoji = "Context-dependent", "⚪"
-            else:
-                performance, emoji = classify(metric_key, value)
-
-            st.metric(
-                "Latest published value",
-                f"{value:,.2f} {config['unit']}"
-            )
-            st.write(f"{emoji} **Performance: {performance}**")
-            st.write(f"{freshness_icon} **Data freshness: {freshness_label}**")
-            st.caption(
-                f"Observation: {row['date'].date()} | "
-                f"Approximately {age_days:,} days old"
-            )
-
-            if freshness_label == "Stale":
-                st.error(
-                    "Historical observation only. Excluded from the "
-                    "executive assessment."
-                )
-            else:
-                st.write(f"**Direction:** {calculate_trend(metric_key)}")
-
-            st.caption(
-                f"Good: {config['good']} | Okay: {config['okay']} | "
-                f"Poor: {config['poor']}"
-            )
-
-            with st.expander("Why this matters and data details"):
-                st.write(config["meaning"])
-                st.write(f"**Unit:** {config['unit']}")
-                st.write(f"**Frequency:** {config['frequency']}")
-                st.write(f"**Source:** {row.get('source', config['source'])}")
-                st.write(f"**Series code:** `{row.get('source_code', config['code'])}`")
-                if metric_key in ["government_debt", "current_account"]:
-                    st.write("**Data vintage:** IMF WEO October 2026")
-                    st.write("**Data status:** Actual observations only; forecasts excluded")
-                if "source_url" in row and pd.notna(row["source_url"]):
-                    st.write(f"**Source URL:** {row['source_url']}")
-
-    st.divider()
+# Existing IMF GGO government-finance section follows below.
 
 
 # ============================================================
@@ -1015,63 +970,81 @@ else:
 
 
 # ============================================================
-# HISTORICAL ECONOMIC TRENDS
+# HISTORICAL TRENDS — FULL DATE RANGE AND SIMPLE EXPLANATIONS
 # ============================================================
 
 st.divider()
-st.header("Historical Economic Trends")
-st.caption(
-    "The charts below use the complete available history for each indicator "
-    "when Latest Available is selected. Annual indicators will not populate "
-    "short date windows such as Last Week or Last Month."
+st.header("How the economy has changed over time")
+st.write(
+    "These charts show whether each indicator is improving, weakening or "
+    "remaining broadly stable. The horizontal axis uses calendar years so "
+    "the full historical period is visible and easy to compare."
 )
 
 if view.empty:
-    st.info(
-        "No observations are available for the selected period. "
-        "Choose a longer period or select Latest Available."
-    )
+    st.info("No observations are available for this chart selection.")
 else:
-    for metric_key, config in METRICS.items():
-        series = view[view["metric"] == metric_key].sort_values("date")
+    chart_order = [
+        "gdp_growth", "inflation", "unemployment", "government_debt",
+        "current_account", "fdi", "non_oil_growth", "policy_rate"
+    ]
 
-        with st.expander(
-            config["name"],
-            expanded=metric_key in ["gdp_growth", "inflation", "unemployment"]
-        ):
+    for metric_key in chart_order:
+        config = METRICS[metric_key]
+        series = view[view["metric"] == metric_key].sort_values("date").copy()
+
+        with st.expander(config["name"], expanded=metric_key in [
+            "gdp_growth", "government_debt", "current_account"
+        ]):
             if series.empty:
                 st.info(
-                    "No observations for this indicator in the selected period. "
-                    "This is expected for short windows because most indicators "
-                    "are published annually."
+                    "No observations are available for this indicator in the "
+                    "selected chart period. This is not necessarily an error; "
+                    "some official series have not yet been added."
                 )
                 continue
 
-            # Use actual date values and explicitly enforce a date axis.
+            # Numeric calendar year avoids date-axis rendering issues and
+            # displays the entire available annual series.
+            series["year"] = series["date"].dt.year
             fig = px.line(
                 series,
-                x="date",
+                x="year",
                 y="value",
                 markers=True,
                 title=config["name"],
-                hover_data=["source"]
+                hover_data={"date": True, "source": True, "year": False}
             )
+            fig.update_traces(line=dict(width=3), marker=dict(size=7))
             fig.update_layout(
-                xaxis_title="Observation date",
+                height=390,
+                xaxis_title="Year",
                 yaxis_title=config["unit"],
-                height=370
+                margin=dict(l=15, r=15, t=55, b=15),
+                hovermode="x unified"
             )
-            format_date_axis(fig)
+            fig.update_xaxes(
+                type="linear",
+                dtick=5 if len(series) > 15 else 1,
+                tickformat="d",
+                automargin=True
+            )
             st.plotly_chart(fig, use_container_width=True)
 
             latest_series_row = series.iloc[-1]
-            st.caption(
-                f"Units: {config['unit']} | Frequency: {config['frequency']} | "
-                f"Source: {latest_series_row.get('source', config['source'])} | "
-                f"Latest observation in chart: {latest_series_row['date'].date()}"
+            st.write(
+                f"**Latest figure ({int(latest_series_row['year'])}):** "
+                f"{float(latest_series_row['value']):,.2f} {config['unit']}."
             )
-            st.write(config["meaning"])
-
+            st.write(
+                f"**What it means:** "
+                f"{plain_interpretation(metric_key, float(latest_series_row['value']))}"
+            )
+            st.caption(
+                f"History: {int(series['year'].min())}–{int(series['year'].max())} "
+                f"· {len(series)} observations · "
+                f"Source: {latest_series_row.get('source', config['source'])}"
+            )
 
 # ============================================================
 # METHODOLOGY
