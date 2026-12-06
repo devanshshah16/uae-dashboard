@@ -1,7 +1,7 @@
 {
   "status": "SUCCESS_WITH_WARNINGS",
-  "last_successful_refresh_utc": "2026-12-05T13:25:24+00:00",
-  "refresh_started_utc": "2026-12-05T13:24:52+00:00",
+  "last_successful_refresh_utc": "2026-12-06T13:35:35+00:00",
+  "refresh_started_utc": "2026-12-06T13:35:33+00:00",
   "latest_observation_date": "2025-12-31",
   "row_count": 235,
   "metrics_available": [
@@ -12,9 +12,7 @@
     "inflation",
     "unemployment"
   ],
-  "errors": [
-    "World Bank NY.GDP.MKTP.KD.ZG: HTTPSConnectionPool(host='api.worldbank.org', port=443): Read timed out. (read timeout=30)"
-  ],
+  "errors": [],
   "warnings": [
     "Non-oil GDP growth and CBUAE base rate are not populated. Add verified FCSC/CBUAE observations to data/manual_series.csv."
   ],
