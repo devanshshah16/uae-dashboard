@@ -1,7 +1,7 @@
 {
   "status": "SUCCESS_WITH_WARNINGS",
-  "last_successful_refresh_utc": "2026-12-13T19:10:14+00:00",
-  "refresh_started_utc": "2026-12-13T19:10:13+00:00",
+  "last_successful_refresh_utc": "2026-12-14T20:59:07+00:00",
+  "refresh_started_utc": "2026-12-14T20:59:04+00:00",
   "latest_observation_date": "2025-12-31",
   "row_count": 235,
   "metrics_available": [
