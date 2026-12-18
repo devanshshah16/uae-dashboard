@@ -1,7 +1,7 @@
 {
   "status": "SUCCESS_WITH_WARNINGS",
-  "last_successful_refresh_utc": "2026-12-17T10:59:48+00:00",
-  "refresh_started_utc": "2026-12-17T10:59:47+00:00",
+  "last_successful_refresh_utc": "2026-12-18T10:37:47+00:00",
+  "refresh_started_utc": "2026-12-18T10:36:47+00:00",
   "latest_observation_date": "2025-12-31",
   "row_count": 237,
   "metrics_available": [
@@ -12,7 +12,10 @@
     "inflation",
     "unemployment"
   ],
-  "errors": [],
+  "errors": [
+    "World Bank FP.CPI.TOTL.ZG: HTTPSConnectionPool(host='api.worldbank.org', port=443): Read timed out. (read timeout=30)",
+    "World Bank SL.UEM.TOTL.ZS: HTTPSConnectionPool(host='api.worldbank.org', port=443): Read timed out. (read timeout=30)"
+  ],
   "warnings": [
     "Non-oil GDP growth and CBUAE base rate are not populated. Add verified FCSC/CBUAE observations to data/manual_series.csv."
   ],
